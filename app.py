@@ -15,12 +15,12 @@ app = Flask(__name__)
 channel_cache = {}
 
 POPULAR_CHANNELS = [
-    "https://sportsonliinne.click/channels/hd/hd1.php",
-    "https://sportsonliinne.click/channels/hd/hd2.php",
-    "https://sportsonliinne.click/channels/hd/hd8.php",
-    "https://sportsonliinne.click/channels/bra/br2.php",
-    "https://sportsonliinne.click/channels/pt/eleven1.php",
-    "https://sportsonliinne.click/channels/pt/sporttv1.php"
+    "https://sportsoonline.click/channels/hd/hd1.php",
+    "https://sportsoonline.click/channels/hd/hd2.php",
+    "https://sportsoonline.click/channels/hd/hd8.php",
+    "https://sportsoonline.click/channels/bra/br2.php",
+    "https://sportsoonline.click/channels/pt/eleven1.php",
+    "https://sportsoonline.click/channels/pt/sporttv1.php"
 ]
 
 def decode_econfig(d):
@@ -47,12 +47,15 @@ def scrape_stream_info(page_url):
         if m:
             ch_id = m.group(1)
             urls_to_try = [
+                "https://sportsoonline.click/channels/hd/" + ch_id + ".php",
+                "https://sportsoonline.click/channels/bra/" + ch_id + ".php",
+                "https://sportsoonline.click/channels/pt/" + ch_id + ".php",
+                "https://sportsoonline.click/channels/es/" + ch_id + ".php",
+                "https://sportsoonline.click/channels/uk/" + ch_id + ".php",
+                "https://sportsoonline.click/channels/usa/" + ch_id + ".php",
                 "https://sportsonliinne.click/channels/hd/" + ch_id + ".php",
                 "https://sportsonliinne.click/channels/bra/" + ch_id + ".php",
                 "https://sportsonliinne.click/channels/pt/" + ch_id + ".php",
-                "https://sportsonliinne.click/channels/es/" + ch_id + ".php",
-                "https://sportsonliinne.click/channels/uk/" + ch_id + ".php",
-                "https://sportsonliinne.click/channels/usa/" + ch_id + ".php",
             ]
 
     last_err = None
@@ -65,7 +68,7 @@ def scrape_stream_info(page_url):
                 continue
             iframe_url = iframe_m.group(1)
 
-            req2 = urllib.request.Request(iframe_url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Referer': 'https://sportsonliinne.click/'})
+            req2 = urllib.request.Request(iframe_url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Referer': 'https://sportsoonline.click/'})
             html2 = urllib.request.urlopen(req2, context=ctx, timeout=8).read().decode('utf-8', errors='ignore')
             m = re.search(r"window\._econfig\s*=\s*'([^']+)'", html2)
             if not m:
@@ -82,7 +85,8 @@ def scrape_stream_info(page_url):
                 'time': time.time(),
                 'stream_url': stream_url,
                 'referer': referer,
-                'base_ts_url': base_ts_url
+                'base_ts_url': base_ts_url,
+                'query': parsed_stream.query
             }
             channel_cache[page_url] = res_info
             return res_info
@@ -98,10 +102,10 @@ def get_fresh_stream_info(page_url):
     now = time.time()
     cached = channel_cache.get(page_url)
     if cached and (now - cached['time']) < 300:
-        return cached['stream_url'], cached['referer'], cached['base_ts_url']
+        return cached['stream_url'], cached['referer'], cached['base_ts_url'], cached['query']
 
     info = scrape_stream_info(page_url)
-    return info['stream_url'], info['referer'], info['base_ts_url']
+    return info['stream_url'], info['referer'], info['base_ts_url'], info['query']
 
 def background_prewarmer():
     while True:
@@ -147,7 +151,7 @@ def dynamic_playlist():
     forward_host = request.headers.get('X-Forwarded-Host') or request.headers.get('Host') or 'ona.behetfjaleper.com'
     scheme = 'https'
     try:
-        req = urllib.request.Request('https://sportsonliinne.click/247.txt', headers={'User-Agent': 'Mozilla/5.0'})
+        req = urllib.request.Request('https://sportsoonline.click/247.txt', headers={'User-Agent': 'Mozilla/5.0'})
         text = urllib.request.urlopen(req, context=ctx, timeout=10).read().decode('utf-8', errors='ignore')
         lines = text.splitlines()
         m3u_lines = ["#EXTM3U"]
@@ -201,12 +205,16 @@ def proxy_m3u8(path=''):
                 for line in lines:
                     if line.strip().endswith('.ts') or '.ts?' in line:
                         ts_url = urllib.parse.urljoin(base_url, line.strip())
+                        if parsed.query:
+                            ts_url += ('&' if '?' in ts_url else '?') + parsed.query
                         proxy_ts_url = f"{base_domain_url}/ts?url=" + urllib.parse.quote(ts_url) + "&ref=" + urllib.parse.quote(referer)
                         new_lines.append(proxy_ts_url)
                     elif '#EXT-X-KEY' in line:
                         def replace_key_uri(m):
                             key_rel_url = m.group(1)
                             key_abs_url = urllib.parse.urljoin(base_url, key_rel_url)
+                            if parsed.query:
+                                key_abs_url += ('&' if '?' in key_abs_url else '?') + parsed.query
                             proxied_key = f"{base_domain_url}/ts?url=" + urllib.parse.quote(key_abs_url) + "&ref=" + urllib.parse.quote(referer)
                             return 'URI="' + proxied_key + '"'
                         line_mod = re.sub(r'URI="([^"]+)"', replace_key_uri, line)
@@ -220,22 +228,22 @@ def proxy_m3u8(path=''):
 
     if not target_page_url:
         if path_lower in ('', 'stream'):
-            target_page_url = "https://sportsonliinne.click/channels/hd/hd1.php"
+            target_page_url = "https://sportsoonline.click/channels/hd/hd1.php"
         else:
             clean_path = path_lower.split('?')[0].lstrip('/')
             clean_path = re.sub(r'\.m3u8$', '', clean_path, flags=re.IGNORECASE)
             parts = [p for p in clean_path.split('/') if p]
             if len(parts) >= 2:
                 cat, ch = parts[-2], parts[-1]
-                target_page_url = "https://sportsonliinne.click/channels/" + cat + "/" + ch + ".php"
+                target_page_url = "https://sportsoonline.click/channels/" + cat + "/" + ch + ".php"
             elif len(parts) == 1:
                 ch = parts[0]
                 target_page_url = ch + ".m3u8"
             else:
-                target_page_url = "https://sportsonliinne.click/channels/hd/hd1.php"
+                target_page_url = "https://sportsoonline.click/channels/hd/hd1.php"
 
     try:
-        stream_url, referer, base_ts_url = get_fresh_stream_info(target_page_url)
+        stream_url, referer, base_ts_url, stream_query = get_fresh_stream_info(target_page_url)
         req = urllib.request.Request(
             stream_url,
             headers={
@@ -251,12 +259,16 @@ def proxy_m3u8(path=''):
                 if line.strip().endswith('.ts') or '.ts?' in line:
                     ts_name = line.strip()
                     ts_target_url = urllib.parse.urljoin(base_ts_url, ts_name)
+                    if stream_query:
+                        ts_target_url += ('&' if '?' in ts_target_url else '?') + stream_query
                     proxy_ts_url = f"{base_domain_url}/ts?url=" + urllib.parse.quote(ts_target_url) + "&ref=" + urllib.parse.quote(referer)
                     new_lines.append(proxy_ts_url)
                 elif '#EXT-X-KEY' in line:
                     def replace_key_uri(m):
                         key_rel_url = m.group(1)
                         key_abs_url = urllib.parse.urljoin(base_ts_url, key_rel_url)
+                        if stream_query:
+                            key_abs_url += ('&' if '?' in key_abs_url else '?') + stream_query
                         proxied_key = f"{base_domain_url}/ts?url=" + urllib.parse.quote(key_abs_url) + "&ref=" + urllib.parse.quote(referer)
                         return 'URI="' + proxied_key + '"'
                     line_mod = re.sub(r'URI="([^"]+)"', replace_key_uri, line)
