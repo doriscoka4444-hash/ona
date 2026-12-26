@@ -7,7 +7,6 @@ import json
 import time
 import ssl
 
-# Bypass SSL verification
 ctx = ssl._create_unverified_context()
 
 app = Flask(__name__)
@@ -121,19 +120,16 @@ def proxy_m3u8(path=''):
             target_page_url = "https://sportsonliinne.click/channels/hd/hd1.php"
         else:
             clean_path = path_lower.split('?')[0].lstrip('/')
-            if '/' in clean_path:
-                parts = [p for p in clean_path.split('/') if p and not p.endswith('.py') and not p.endswith('.m3u8')]
-                if len(parts) >= 2:
-                    cat, ch = parts[-2], parts[-1]
-                    target_page_url = "https://sportsonliinne.click/channels/" + cat + "/" + ch + ".php"
-                elif len(parts) == 1:
-                    ch_name = parts[0].replace('.m3u8', '')
-                    target_page_url = ch_name + ".m3u8"
-                else:
-                    target_page_url = "https://sportsonliinne.click/channels/hd/hd1.php"
+            clean_path = re.sub(r'\.m3u8$', '', clean_path, flags=re.IGNORECASE)
+            parts = [p for p in clean_path.split('/') if p]
+            if len(parts) >= 2:
+                cat, ch = parts[-2], parts[-1]
+                target_page_url = "https://sportsonliinne.click/channels/" + cat + "/" + ch + ".php"
+            elif len(parts) == 1:
+                ch = parts[0]
+                target_page_url = ch + ".m3u8"
             else:
-                ch_name = clean_path.replace('.m3u8', '')
-                target_page_url = ch_name + ".m3u8"
+                target_page_url = "https://sportsonliinne.click/channels/hd/hd1.php"
 
     try:
         stream_url, referer, base_ts_url = get_fresh_stream_info(target_page_url)
