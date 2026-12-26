@@ -14,7 +14,6 @@ app = Flask(__name__)
 
 channel_cache = {}
 
-# Channels pre-warmed in background for instant loading
 POPULAR_CHANNELS = [
     "https://sportsonliinne.click/channels/hd/hd1.php",
     "https://sportsonliinne.click/channels/hd/hd2.php",
@@ -77,7 +76,7 @@ def scrape_stream_info(page_url):
             referer = iframe_url
 
             parsed_stream = urllib.parse.urlparse(stream_url)
-            base_ts_url = parsed_stream.scheme + "://" + parsed_stream.netloc + "/hls/"
+            base_ts_url = parsed_stream.scheme + "://" + parsed_stream.netloc + os_path_dirname(parsed_stream.path) + "/"
 
             res_info = {
                 'time': time.time(),
@@ -92,17 +91,18 @@ def scrape_stream_info(page_url):
 
     raise Exception("Channel Offline or Unavailable: " + str(last_err))
 
+def os_path_dirname(path):
+    return path[:path.rfind('/')] if '/' in path else ''
+
 def get_fresh_stream_info(page_url):
     now = time.time()
     cached = channel_cache.get(page_url)
-    # 5-minute RAM cache for instant playback
     if cached and (now - cached['time']) < 300:
         return cached['stream_url'], cached['referer'], cached['base_ts_url']
 
     info = scrape_stream_info(page_url)
     return info['stream_url'], info['referer'], info['base_ts_url']
 
-# Background thread pre-warms stream tokens
 def background_prewarmer():
     while True:
         try:
@@ -114,9 +114,8 @@ def background_prewarmer():
                 time.sleep(1)
         except Exception:
             pass
-        time.sleep(180) # Pre-warm every 3 mins
+        time.sleep(180)
 
-# Start background thread
 prewarm_thread = threading.Thread(target=background_prewarmer, daemon=True)
 prewarm_thread.start()
 
@@ -137,9 +136,10 @@ def proxy_ts():
     try:
         with urllib.request.urlopen(req, context=ctx, timeout=12) as resp:
             data = resp.read()
-            return Response(data, status=200, content_type='video/mp2t')
+            content_type = resp.headers.get('Content-Type', 'video/mp2t')
+            return Response(data, status=200, content_type=content_type)
     except Exception as e:
-        return f"TS Fetch Error: {str(e)}", 500
+        return f"TS/Key Fetch Error: {str(e)}", 500
 
 @app.route('/')
 @app.route('/<path:path>')
@@ -149,6 +149,45 @@ def proxy_m3u8(path=''):
         return "Proxy on Render is working correctly!", 200
 
     target_page_url = request.args.get('url')
+
+    if target_page_url and ('sisi20.top' in target_page_url or target_page_url.endswith('.m3u8')):
+        stream_url = target_page_url
+        parsed = urllib.parse.urlparse(stream_url)
+        base_url = parsed.scheme + "://" + parsed.netloc + os_path_dirname(parsed.path) + "/"
+        referer = request.args.get('ref', 'https://sisi20.top/')
+
+        try:
+            req = urllib.request.Request(
+                stream_url,
+                headers={
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+                    'Referer': referer
+                }
+            )
+            with urllib.request.urlopen(req, context=ctx, timeout=12) as resp:
+                content = resp.read().decode('utf-8', errors='ignore')
+                lines = content.splitlines()
+                new_lines = []
+                for line in lines:
+                    if line.strip().endswith('.ts') or '.ts?' in line:
+                        ts_url = urllib.parse.urljoin(base_url, line.strip())
+                        proxy_ts_url = "/ts?url=" + urllib.parse.quote(ts_url) + "&ref=" + urllib.parse.quote(referer)
+                        new_lines.append(proxy_ts_url)
+                    elif '#EXT-X-KEY' in line:
+                        def replace_key_uri(m):
+                            key_rel_url = m.group(1)
+                            key_abs_url = urllib.parse.urljoin(base_url, key_rel_url)
+                            proxied_key = "/ts?url=" + urllib.parse.quote(key_abs_url) + "&ref=" + urllib.parse.quote(referer)
+                            return 'URI="' + proxied_key + '"'
+                        line_mod = re.sub(r'URI="([^"]+)"', replace_key_uri, line)
+                        new_lines.append(line_mod)
+                    else:
+                        new_lines.append(line)
+                modified_m3u8 = '\n'.join(new_lines)
+                return Response(modified_m3u8, status=200, content_type='application/vnd.apple.mpegurl', headers={'Access-Control-Allow-Origin': '*'})
+        except Exception as e:
+            return f"Direct M3U8 Error: {str(e)}", 500
+
     if not target_page_url:
         if path_lower in ('', 'stream'):
             target_page_url = "https://sportsonliinne.click/channels/hd/hd1.php"
@@ -179,11 +218,19 @@ def proxy_m3u8(path=''):
             lines = content.splitlines()
             new_lines = []
             for line in lines:
-                if line.strip().endswith('.ts'):
+                if line.strip().endswith('.ts') or '.ts?' in line:
                     ts_name = line.strip()
                     ts_target_url = urllib.parse.urljoin(base_ts_url, ts_name)
                     proxy_ts_url = "/ts?url=" + urllib.parse.quote(ts_target_url) + "&ref=" + urllib.parse.quote(referer)
                     new_lines.append(proxy_ts_url)
+                elif '#EXT-X-KEY' in line:
+                    def replace_key_uri(m):
+                        key_rel_url = m.group(1)
+                        key_abs_url = urllib.parse.urljoin(base_ts_url, key_rel_url)
+                        proxied_key = "/ts?url=" + urllib.parse.quote(key_abs_url) + "&ref=" + urllib.parse.quote(referer)
+                        return 'URI="' + proxied_key + '"'
+                    line_mod = re.sub(r'URI="([^"]+)"', replace_key_uri, line)
+                    new_lines.append(line_mod)
                 else:
                     new_lines.append(line)
             modified_m3u8 = '\n'.join(new_lines)
