@@ -119,31 +119,6 @@ def background_prewarmer():
 prewarm_thread = threading.Thread(target=background_prewarmer, daemon=True)
 prewarm_thread.start()
 
-@app.route('/playlist.m3u')
-@app.route('/playlist.txt')
-def dynamic_playlist():
-    host_domain = request.host
-    try:
-        req = urllib.request.Request('https://sportsonliinne.click/247.txt', headers={'User-Agent': 'Mozilla/5.0'})
-        text = urllib.request.urlopen(req, context=ctx, timeout=10).read().decode('utf-8', errors='ignore')
-        lines = text.splitlines()
-        m3u_lines = ["#EXTM3U"]
-        for line in lines:
-            if 'http' in line:
-                parts = line.split(' - ') if ' - ' in line else line.split(' | ')
-                if len(parts) >= 2:
-                    title = parts[0].strip('﻿\t ')
-                    link = parts[1].strip()
-                    m = re.search(r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', link)
-                    if m:
-                        cat, ch = m.group(1), m.group(2)
-                        proxy_url = f"https://{host_domain}/{cat}/{ch}.m3u8"
-                        m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
-                        m3u_lines.append(proxy_url)
-        return Response('\n'.join(m3u_lines), status=200, content_type='application/vnd.apple.mpegurl', headers={'Access-Control-Allow-Origin': '*'})
-    except Exception as e:
-        return f"#EXTM3U\n# Error generating playlist: {str(e)}", 500
-
 @app.route('/ts')
 def proxy_ts():
     ts_url = request.args.get('url')
@@ -166,12 +141,42 @@ def proxy_ts():
     except Exception as e:
         return f"TS/Key Fetch Error: {str(e)}", 500
 
+@app.route('/playlist.m3u')
+@app.route('/playlist.txt')
+def dynamic_playlist():
+    forward_host = request.headers.get('X-Forwarded-Host') or request.headers.get('Host') or 'ona.behetfjaleper.com'
+    scheme = 'https'
+    try:
+        req = urllib.request.Request('https://sportsonliinne.click/247.txt', headers={'User-Agent': 'Mozilla/5.0'})
+        text = urllib.request.urlopen(req, context=ctx, timeout=10).read().decode('utf-8', errors='ignore')
+        lines = text.splitlines()
+        m3u_lines = ["#EXTM3U"]
+        for line in lines:
+            if 'http' in line:
+                parts = line.split(' - ') if ' - ' in line else line.split(' | ')
+                if len(parts) >= 2:
+                    title = parts[0].strip('﻿\t ')
+                    link = parts[1].strip()
+                    m = re.search(r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', link)
+                    if m:
+                        cat, ch = m.group(1), m.group(2)
+                        proxy_url = f"{scheme}://{forward_host}/{cat}/{ch}.m3u8"
+                        m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
+                        m3u_lines.append(proxy_url)
+        return Response('\n'.join(m3u_lines), status=200, content_type='application/vnd.apple.mpegurl', headers={'Access-Control-Allow-Origin': '*'})
+    except Exception as e:
+        return f"#EXTM3U\n# Error generating playlist: {str(e)}", 500
+
 @app.route('/')
 @app.route('/<path:path>')
 def proxy_m3u8(path=''):
     path_lower = path.lower()
     if path_lower == 'test':
         return "Proxy on Render is working correctly!", 200
+
+    forward_host = request.headers.get('X-Forwarded-Host') or request.headers.get('Host') or 'ona.behetfjaleper.com'
+    scheme = 'https'
+    base_domain_url = f"{scheme}://{forward_host}"
 
     target_page_url = request.args.get('url')
 
@@ -196,13 +201,13 @@ def proxy_m3u8(path=''):
                 for line in lines:
                     if line.strip().endswith('.ts') or '.ts?' in line:
                         ts_url = urllib.parse.urljoin(base_url, line.strip())
-                        proxy_ts_url = "/ts?url=" + urllib.parse.quote(ts_url) + "&ref=" + urllib.parse.quote(referer)
+                        proxy_ts_url = f"{base_domain_url}/ts?url=" + urllib.parse.quote(ts_url) + "&ref=" + urllib.parse.quote(referer)
                         new_lines.append(proxy_ts_url)
                     elif '#EXT-X-KEY' in line:
                         def replace_key_uri(m):
                             key_rel_url = m.group(1)
                             key_abs_url = urllib.parse.urljoin(base_url, key_rel_url)
-                            proxied_key = "/ts?url=" + urllib.parse.quote(key_abs_url) + "&ref=" + urllib.parse.quote(referer)
+                            proxied_key = f"{base_domain_url}/ts?url=" + urllib.parse.quote(key_abs_url) + "&ref=" + urllib.parse.quote(referer)
                             return 'URI="' + proxied_key + '"'
                         line_mod = re.sub(r'URI="([^"]+)"', replace_key_uri, line)
                         new_lines.append(line_mod)
@@ -246,20 +251,20 @@ def proxy_m3u8(path=''):
                 if line.strip().endswith('.ts') or '.ts?' in line:
                     ts_name = line.strip()
                     ts_target_url = urllib.parse.urljoin(base_ts_url, ts_name)
-                    proxy_ts_url = "/ts?url=" + urllib.parse.quote(ts_target_url) + "&ref=" + urllib.parse.quote(referer)
+                    proxy_ts_url = f"{base_domain_url}/ts?url=" + urllib.parse.quote(ts_target_url) + "&ref=" + urllib.parse.quote(referer)
                     new_lines.append(proxy_ts_url)
                 elif '#EXT-X-KEY' in line:
                     def replace_key_uri(m):
                         key_rel_url = m.group(1)
                         key_abs_url = urllib.parse.urljoin(base_ts_url, key_rel_url)
-                        proxied_key = "/ts?url=" + urllib.parse.quote(key_abs_url) + "&ref=" + urllib.parse.quote(referer)
+                        proxied_key = f"{base_domain_url}/ts?url=" + urllib.parse.quote(key_abs_url) + "&ref=" + urllib.parse.quote(referer)
                         return 'URI="' + proxied_key + '"'
                     line_mod = re.sub(r'URI="([^"]+)"', replace_key_uri, line)
                     new_lines.append(line_mod)
                 else:
                     new_lines.append(line)
-            modified_m3u8 = '\n'.join(new_lines)
-            return Response(modified_m3u8, status=200, content_type='application/vnd.apple.mpegurl', headers={'Access-Control-Allow-Origin': '*'})
+            modified_m3u8_str = '\n'.join(new_lines)
+            return Response(modified_m3u8_str, status=200, content_type='application/vnd.apple.mpegurl', headers={'Access-Control-Allow-Origin': '*'})
     except Exception as e:
         if target_page_url in channel_cache:
             channel_cache[target_page_url]['time'] = 0
