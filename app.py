@@ -83,7 +83,8 @@ def scrape_stream_info(page_url):
 def get_fresh_stream_info(page_url):
     now = time.time()
     cached = channel_cache.get(page_url)
-    if cached and (now - cached['time']) < 300:
+    # Refresh token if older than 60 seconds so stream never dies
+    if cached and (now - cached['time']) < 60:
         return cached['stream_url'], cached['referer'], cached['base_ts_url'], cached['query']
 
     info = scrape_stream_info(page_url)
@@ -104,12 +105,10 @@ def proxy_ts():
         }
     )
     try:
-        def generate():
-            with urllib.request.urlopen(req, context=ctx, timeout=10) as resp:
-                while chunk := resp.read(64 * 1024):
-                    yield chunk
-
-        return Response(generate(), status=200, content_type='video/mp2t')
+        resp = urllib.request.urlopen(req, context=ctx, timeout=10)
+        data = resp.read()
+        content_type = resp.headers.get('Content-Type', 'video/mp2t')
+        return Response(data, status=200, content_type=content_type, headers={'Access-Control-Allow-Origin': '*'})
     except Exception as e:
         return f"TS Error: {str(e)}", 500
 
