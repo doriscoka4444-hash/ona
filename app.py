@@ -119,6 +119,31 @@ def background_prewarmer():
 prewarm_thread = threading.Thread(target=background_prewarmer, daemon=True)
 prewarm_thread.start()
 
+@app.route('/playlist.m3u')
+@app.route('/playlist.txt')
+def dynamic_playlist():
+    host_domain = request.host
+    try:
+        req = urllib.request.Request('https://sportsonliinne.click/247.txt', headers={'User-Agent': 'Mozilla/5.0'})
+        text = urllib.request.urlopen(req, context=ctx, timeout=10).read().decode('utf-8', errors='ignore')
+        lines = text.splitlines()
+        m3u_lines = ["#EXTM3U"]
+        for line in lines:
+            if 'http' in line:
+                parts = line.split(' - ') if ' - ' in line else line.split(' | ')
+                if len(parts) >= 2:
+                    title = parts[0].strip('﻿\t ')
+                    link = parts[1].strip()
+                    m = re.search(r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', link)
+                    if m:
+                        cat, ch = m.group(1), m.group(2)
+                        proxy_url = f"https://{host_domain}/{cat}/{ch}.m3u8"
+                        m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
+                        m3u_lines.append(proxy_url)
+        return Response('\n'.join(m3u_lines), status=200, content_type='application/vnd.apple.mpegurl', headers={'Access-Control-Allow-Origin': '*'})
+    except Exception as e:
+        return f"#EXTM3U\n# Error generating playlist: {str(e)}", 500
+
 @app.route('/ts')
 def proxy_ts():
     ts_url = request.args.get('url')
