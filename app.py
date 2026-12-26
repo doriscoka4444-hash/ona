@@ -31,62 +31,43 @@ def decode_econfig(d):
 def os_path_dirname(path):
     return path[:path.rfind('/')] if '/' in path else ''
 
-def scrape_stream_info(page_url):
-    urls_to_try = [page_url]
-    if not page_url.startswith('http'):
-        m = re.search(r'([a-z0-9_]+)\.m3u8$', page_url, re.IGNORECASE)
-        if m:
-            ch_id = m.group(1)
-            urls_to_try = [
-                f"https://sportsoonline.click/channels/hd/{ch_id}.php",
-                f"https://sportsoonline.click/channels/pt/{ch_id}.php",
-                f"https://sportsoonline.click/channels/bra/{ch_id}.php"
-            ]
+def scrape_stream_info(target_url):
+    req1 = urllib.request.Request(target_url, headers={'User-Agent': IPHONE_UA})
+    html1 = urllib.request.urlopen(req1, context=ctx, timeout=3).read().decode('utf-8', errors='ignore')
+    iframe_m = re.search(r'iframe\s+src="([^"]+)"', html1)
+    if not iframe_m:
+        raise Exception("Iframe not found")
+    iframe_url = iframe_m.group(1)
 
-    last_err = None
-    for url in urls_to_try:
-        try:
-            req1 = urllib.request.Request(url, headers={'User-Agent': IPHONE_UA})
-            html1 = urllib.request.urlopen(req1, context=ctx, timeout=4).read().decode('utf-8', errors='ignore')
-            iframe_m = re.search(r'iframe\s+src="([^"]+)"', html1)
-            if not iframe_m:
-                continue
-            iframe_url = iframe_m.group(1)
+    req2 = urllib.request.Request(iframe_url, headers={'User-Agent': IPHONE_UA, 'Referer': target_url})
+    html2 = urllib.request.urlopen(req2, context=ctx, timeout=3).read().decode('utf-8', errors='ignore')
+    m = re.search(r"window\._econfig\s*=\s*'([^']+)'", html2)
+    if not m:
+        raise Exception("econfig not found")
 
-            req2 = urllib.request.Request(iframe_url, headers={'User-Agent': IPHONE_UA, 'Referer': url})
-            html2 = urllib.request.urlopen(req2, context=ctx, timeout=4).read().decode('utf-8', errors='ignore')
-            m = re.search(r"window\._econfig\s*=\s*'([^']+)'", html2)
-            if not m:
-                continue
+    config = decode_econfig(m.group(1).replace('\n', '').strip())
+    stream_url = config.get('stream_url_nop2p') or config.get('stream_url')
 
-            config = decode_econfig(m.group(1).replace('\n', '').strip())
-            stream_url = config.get('stream_url_nop2p') or config.get('stream_url')
-            referer = iframe_url
+    parsed_stream = urllib.parse.urlparse(stream_url)
+    base_ts_url = parsed_stream.scheme + "://" + parsed_stream.netloc + os_path_dirname(parsed_stream.path) + "/"
 
-            parsed_stream = urllib.parse.urlparse(stream_url)
-            base_ts_url = parsed_stream.scheme + "://" + parsed_stream.netloc + os_path_dirname(parsed_stream.path) + "/"
+    res_info = {
+        'time': time.time(),
+        'stream_url': stream_url,
+        'referer': iframe_url,
+        'base_ts_url': base_ts_url,
+        'query': parsed_stream.query
+    }
+    channel_cache[target_url] = res_info
+    return res_info
 
-            res_info = {
-                'time': time.time(),
-                'stream_url': stream_url,
-                'referer': referer,
-                'base_ts_url': base_ts_url,
-                'query': parsed_stream.query
-            }
-            channel_cache[page_url] = res_info
-            return res_info
-        except Exception as e:
-            last_err = e
-
-    raise Exception("Channel Offline: " + str(last_err))
-
-def get_fresh_stream_info(page_url):
+def get_fresh_stream_info(target_url):
     now = time.time()
-    cached = channel_cache.get(page_url)
-    if cached and (now - cached['time']) < 45:
+    cached = channel_cache.get(target_url)
+    if cached and (now - cached['time']) < 120:
         return cached['stream_url'], cached['referer'], cached['base_ts_url'], cached['query']
 
-    info = scrape_stream_info(page_url)
+    info = scrape_stream_info(target_url)
     return info['stream_url'], info['referer'], info['base_ts_url'], info['query']
 
 @app.route('/ts')
@@ -104,9 +85,10 @@ def proxy_ts():
         }
     )
     try:
-        resp = urllib.request.urlopen(req, context=ctx, timeout=8)
+        resp = urllib.request.urlopen(req, context=ctx, timeout=6)
         data = resp.read()
-        return Response(data, status=200, content_type='video/mp2t', headers={'Access-Control-Allow-Origin': '*'})
+        content_type = resp.headers.get('Content-Type', 'video/mp2t')
+        return Response(data, status=200, content_type=content_type, headers={'Access-Control-Allow-Origin': '*'})
     except Exception as e:
         return f"TS Error: {str(e)}", 500
 
@@ -117,7 +99,7 @@ def dynamic_playlist():
     scheme = 'https'
     try:
         req = urllib.request.Request('https://sportsoonline.click/247.txt', headers={'User-Agent': IPHONE_UA})
-        text = urllib.request.urlopen(req, context=ctx, timeout=6).read().decode('utf-8', errors='ignore')
+        text = urllib.request.urlopen(req, context=ctx, timeout=5).read().decode('utf-8', errors='ignore')
         lines = text.splitlines()
         m3u_lines = ["#EXTM3U"]
         for line in lines:
@@ -144,7 +126,6 @@ def proxy_m3u8(path=''):
         return "OK", 200
 
     base_domain_url = "https://ona-n4rz.onrender.com"
-
     target_page_url = request.args.get('url')
 
     if not target_page_url:
@@ -156,26 +137,25 @@ def proxy_m3u8(path=''):
             parts = [p for p in clean_path.split('/') if p]
             if len(parts) >= 2:
                 cat, ch = parts[-2], parts[-1]
-                target_page_url = "https://sportsoonline.click/channels/" + cat + "/" + ch + ".php"
+                target_page_url = f"https://sportsoonline.click/channels/{cat}/{ch}.php"
             elif len(parts) == 1:
                 ch = parts[0]
-                target_page_url = ch + ".m3u8"
+                target_page_url = f"https://sportsoonline.click/channels/hd/{ch}.php"
             else:
                 target_page_url = "https://sportsoonline.click/channels/hd/hd1.php"
 
     try:
-        stream_url, referer, base_ts_url, stream_query = get_fresh_stream_info(target_page_url)
-        req = urllib.request.Request(stream_url, headers={'User-Agent': IPHONE_UA, 'Referer': referer})
-        
         try:
-            resp = urllib.request.urlopen(req, context=ctx, timeout=5)
+            stream_url, referer, base_ts_url, stream_query = get_fresh_stream_info(target_page_url)
+            req = urllib.request.Request(stream_url, headers={'User-Agent': IPHONE_UA, 'Referer': referer})
+            resp = urllib.request.urlopen(req, context=ctx, timeout=3)
             content = resp.read().decode('utf-8', errors='ignore')
         except Exception:
-            # Token expired! Auto re-scrape fresh token seamlessly
+            # Token expired or failed! Scrape fresh token directly in 2s
             info = scrape_stream_info(target_page_url)
             stream_url, referer, base_ts_url, stream_query = info['stream_url'], info['referer'], info['base_ts_url'], info['query']
             req = urllib.request.Request(stream_url, headers={'User-Agent': IPHONE_UA, 'Referer': referer})
-            resp = urllib.request.urlopen(req, context=ctx, timeout=5)
+            resp = urllib.request.urlopen(req, context=ctx, timeout=3)
             content = resp.read().decode('utf-8', errors='ignore')
 
         lines = content.splitlines()
@@ -206,15 +186,11 @@ def proxy_m3u8(path=''):
             new_lines.append(extinf)
             new_lines.append(proxy_ts_url)
 
-        modified_m3u8_str = '\n'.join(new_lines)
-        return Response(modified_m3u8_str, status=200, content_type='application/vnd.apple.mpegurl', headers={'Access-Control-Allow-Origin': '*'})
+        return Response('\n'.join(new_lines), status=200, content_type='application/vnd.apple.mpegurl', headers={'Access-Control-Allow-Origin': '*'})
     except Exception as e:
         if target_page_url in channel_cache:
             channel_cache[target_page_url]['time'] = 0
-        err_str = str(e)
-        if "404" in err_str or "Offline" in err_str:
-            return f"Channel Currently Offline ({target_page_url})", 404
-        return f"Error: {err_str}", 500
+        return f"Error: {str(e)}", 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=8080)
