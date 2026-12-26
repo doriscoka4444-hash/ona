@@ -47,14 +47,14 @@ def scrape_stream_info(page_url):
     for url in urls_to_try:
         try:
             req1 = urllib.request.Request(url, headers={'User-Agent': IPHONE_UA})
-            html1 = urllib.request.urlopen(req1, context=ctx, timeout=3).read().decode('utf-8', errors='ignore')
+            html1 = urllib.request.urlopen(req1, context=ctx, timeout=4).read().decode('utf-8', errors='ignore')
             iframe_m = re.search(r'iframe\s+src="([^"]+)"', html1)
             if not iframe_m:
                 continue
             iframe_url = iframe_m.group(1)
 
             req2 = urllib.request.Request(iframe_url, headers={'User-Agent': IPHONE_UA, 'Referer': url})
-            html2 = urllib.request.urlopen(req2, context=ctx, timeout=3).read().decode('utf-8', errors='ignore')
+            html2 = urllib.request.urlopen(req2, context=ctx, timeout=4).read().decode('utf-8', errors='ignore')
             m = re.search(r"window\._econfig\s*=\s*'([^']+)'", html2)
             if not m:
                 continue
@@ -83,7 +83,7 @@ def scrape_stream_info(page_url):
 def get_fresh_stream_info(page_url):
     now = time.time()
     cached = channel_cache.get(page_url)
-    if cached and (now - cached['time']) < 60:
+    if cached and (now - cached['time']) < 45:
         return cached['stream_url'], cached['referer'], cached['base_ts_url'], cached['query']
 
     info = scrape_stream_info(page_url)
@@ -117,7 +117,7 @@ def dynamic_playlist():
     scheme = 'https'
     try:
         req = urllib.request.Request('https://sportsoonline.click/247.txt', headers={'User-Agent': IPHONE_UA})
-        text = urllib.request.urlopen(req, context=ctx, timeout=5).read().decode('utf-8', errors='ignore')
+        text = urllib.request.urlopen(req, context=ctx, timeout=6).read().decode('utf-8', errors='ignore')
         lines = text.splitlines()
         m3u_lines = ["#EXTM3U"]
         for line in lines:
@@ -165,47 +165,49 @@ def proxy_m3u8(path=''):
 
     try:
         stream_url, referer, base_ts_url, stream_query = get_fresh_stream_info(target_page_url)
-        req = urllib.request.Request(
-            stream_url,
-            headers={
-                'User-Agent': IPHONE_UA,
-                'Referer': referer
-            }
-        )
-        with urllib.request.urlopen(req, context=ctx, timeout=6) as resp:
+        req = urllib.request.Request(stream_url, headers={'User-Agent': IPHONE_UA, 'Referer': referer})
+        
+        try:
+            resp = urllib.request.urlopen(req, context=ctx, timeout=5)
             content = resp.read().decode('utf-8', errors='ignore')
-            lines = content.splitlines()
+        except Exception:
+            # Token expired! Auto re-scrape fresh token seamlessly
+            info = scrape_stream_info(target_page_url)
+            stream_url, referer, base_ts_url, stream_query = info['stream_url'], info['referer'], info['base_ts_url'], info['query']
+            req = urllib.request.Request(stream_url, headers={'User-Agent': IPHONE_UA, 'Referer': referer})
+            resp = urllib.request.urlopen(req, context=ctx, timeout=5)
+            content = resp.read().decode('utf-8', errors='ignore')
 
-            ts_entries = []
-            header_lines = []
+        lines = content.splitlines()
+        ts_entries = []
+        header_lines = []
 
-            i = 0
-            while i < len(lines):
-                line = lines[i]
-                if line.startswith('#EXTINF:'):
-                    extinf = line
-                    i += 1
-                    if i < len(lines):
-                        ts_name = lines[i].strip()
-                        ts_entries.append((extinf, ts_name))
-                elif not line.strip().endswith('.ts') and '.ts?' not in line:
-                    header_lines.append(line)
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            if line.startswith('#EXTINF:'):
+                extinf = line
                 i += 1
+                if i < len(lines):
+                    ts_name = lines[i].strip()
+                    ts_entries.append((extinf, ts_name))
+            elif not line.strip().endswith('.ts') and '.ts?' not in line:
+                header_lines.append(line)
+            i += 1
 
-            # Keep last 3 video chunks for instant playback
-            ts_entries = ts_entries[-3:]
+        ts_entries = ts_entries[-5:]
 
-            new_lines = list(header_lines)
-            for extinf, ts_name in ts_entries:
-                ts_target_url = urllib.parse.urljoin(base_ts_url, ts_name)
-                if stream_query:
-                    ts_target_url += ('&' if '?' in ts_target_url else '?') + stream_query
-                proxy_ts_url = f"{base_domain_url}/ts?url=" + urllib.parse.quote(ts_target_url) + "&ref=" + urllib.parse.quote(referer)
-                new_lines.append(extinf)
-                new_lines.append(proxy_ts_url)
+        new_lines = list(header_lines)
+        for extinf, ts_name in ts_entries:
+            ts_target_url = urllib.parse.urljoin(base_ts_url, ts_name)
+            if stream_query:
+                ts_target_url += ('&' if '?' in ts_target_url else '?') + stream_query
+            proxy_ts_url = f"{base_domain_url}/ts?url=" + urllib.parse.quote(ts_target_url) + "&ref=" + urllib.parse.quote(referer)
+            new_lines.append(extinf)
+            new_lines.append(proxy_ts_url)
 
-            modified_m3u8_str = '\n'.join(new_lines)
-            return Response(modified_m3u8_str, status=200, content_type='application/vnd.apple.mpegurl', headers={'Access-Control-Allow-Origin': '*'})
+        modified_m3u8_str = '\n'.join(new_lines)
+        return Response(modified_m3u8_str, status=200, content_type='application/vnd.apple.mpegurl', headers={'Access-Control-Allow-Origin': '*'})
     except Exception as e:
         if target_page_url in channel_cache:
             channel_cache[target_page_url]['time'] = 0
