@@ -6,12 +6,23 @@ import base64
 import json
 import time
 import ssl
+import threading
 
 ctx = ssl._create_unverified_context()
 
 app = Flask(__name__)
 
 channel_cache = {}
+
+# Channels pre-warmed in background for instant loading
+POPULAR_CHANNELS = [
+    "https://sportsonliinne.click/channels/hd/hd1.php",
+    "https://sportsonliinne.click/channels/hd/hd2.php",
+    "https://sportsonliinne.click/channels/hd/hd8.php",
+    "https://sportsonliinne.click/channels/bra/br2.php",
+    "https://sportsonliinne.click/channels/pt/eleven1.php",
+    "https://sportsonliinne.click/channels/pt/sporttv1.php"
+]
 
 def decode_econfig(d):
     s31 = [2, 0, 3, 1]
@@ -30,12 +41,7 @@ def decode_econfig(d):
     joined += '=' * (-len(joined) % 4)
     return json.loads(base64.b64decode(joined).decode('utf-8', errors='ignore'))
 
-def get_fresh_stream_info(page_url):
-    now = time.time()
-    cached = channel_cache.get(page_url)
-    if cached and (now - cached['time']) < 120:
-        return cached['stream_url'], cached['referer'], cached['base_ts_url']
-
+def scrape_stream_info(page_url):
     urls_to_try = [page_url]
     if not page_url.startswith('http'):
         m = re.search(r'([a-z0-9_]+)\.m3u8$', page_url, re.IGNORECASE)
@@ -54,14 +60,14 @@ def get_fresh_stream_info(page_url):
     for url in urls_to_try:
         try:
             req1 = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
-            html1 = urllib.request.urlopen(req1, context=ctx, timeout=10).read().decode('utf-8', errors='ignore')
+            html1 = urllib.request.urlopen(req1, context=ctx, timeout=8).read().decode('utf-8', errors='ignore')
             iframe_m = re.search(r'iframe\s+src="([^"]+)"', html1)
             if not iframe_m:
                 continue
             iframe_url = iframe_m.group(1)
 
             req2 = urllib.request.Request(iframe_url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Referer': 'https://sportsonliinne.click/'})
-            html2 = urllib.request.urlopen(req2, context=ctx, timeout=10).read().decode('utf-8', errors='ignore')
+            html2 = urllib.request.urlopen(req2, context=ctx, timeout=8).read().decode('utf-8', errors='ignore')
             m = re.search(r"window\._econfig\s*=\s*'([^']+)'", html2)
             if not m:
                 continue
@@ -73,18 +79,46 @@ def get_fresh_stream_info(page_url):
             parsed_stream = urllib.parse.urlparse(stream_url)
             base_ts_url = parsed_stream.scheme + "://" + parsed_stream.netloc + "/hls/"
 
-            res_info = (stream_url, referer, base_ts_url)
-            channel_cache[page_url] = {
-                'time': now,
+            res_info = {
+                'time': time.time(),
                 'stream_url': stream_url,
                 'referer': referer,
                 'base_ts_url': base_ts_url
             }
+            channel_cache[page_url] = res_info
             return res_info
         except Exception as e:
             last_err = e
 
-    raise Exception("Failed to fetch stream info: " + str(last_err))
+    raise Exception("Channel Offline or Unavailable: " + str(last_err))
+
+def get_fresh_stream_info(page_url):
+    now = time.time()
+    cached = channel_cache.get(page_url)
+    # 5-minute RAM cache for instant playback
+    if cached and (now - cached['time']) < 300:
+        return cached['stream_url'], cached['referer'], cached['base_ts_url']
+
+    info = scrape_stream_info(page_url)
+    return info['stream_url'], info['referer'], info['base_ts_url']
+
+# Background thread pre-warms stream tokens
+def background_prewarmer():
+    while True:
+        try:
+            for url in POPULAR_CHANNELS:
+                try:
+                    scrape_stream_info(url)
+                except Exception:
+                    pass
+                time.sleep(1)
+        except Exception:
+            pass
+        time.sleep(180) # Pre-warm every 3 mins
+
+# Start background thread
+prewarm_thread = threading.Thread(target=background_prewarmer, daemon=True)
+prewarm_thread.start()
 
 @app.route('/ts')
 def proxy_ts():
@@ -101,7 +135,7 @@ def proxy_ts():
         }
     )
     try:
-        with urllib.request.urlopen(req, context=ctx, timeout=15) as resp:
+        with urllib.request.urlopen(req, context=ctx, timeout=12) as resp:
             data = resp.read()
             return Response(data, status=200, content_type='video/mp2t')
     except Exception as e:
@@ -140,7 +174,7 @@ def proxy_m3u8(path=''):
                 'Referer': referer
             }
         )
-        with urllib.request.urlopen(req, context=ctx, timeout=15) as resp:
+        with urllib.request.urlopen(req, context=ctx, timeout=12) as resp:
             content = resp.read().decode('utf-8', errors='ignore')
             lines = content.splitlines()
             new_lines = []
@@ -157,7 +191,10 @@ def proxy_m3u8(path=''):
     except Exception as e:
         if target_page_url in channel_cache:
             channel_cache[target_page_url]['time'] = 0
-        return f"Error: {str(e)}", 500
+        err_str = str(e)
+        if "404" in err_str or "Offline" in err_str:
+            return f"Channel Currently Offline ({target_page_url})", 404
+        return f"Error: {err_str}", 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=8080)
