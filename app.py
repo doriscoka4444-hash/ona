@@ -6,10 +6,13 @@ import base64
 import json
 import time
 import ssl
+import threading
 
 ctx = ssl._create_unverified_context()
 app = Flask(__name__)
+
 channel_cache = {}
+cache_lock = threading.Lock()
 
 IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2_1 like Mac OS X) AppleWebKit/605.1.55 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1'
 
@@ -67,8 +70,14 @@ def get_fresh_stream_info(target_url):
     if cached and (now - cached['time']) < 120:
         return cached['stream_url'], cached['referer'], cached['base_ts_url'], cached['query']
 
-    info = scrape_stream_info(target_url)
-    return info['stream_url'], info['referer'], info['base_ts_url'], info['query']
+    # Thread lock prevents multiple concurrent users from scraping the same channel at once
+    with cache_lock:
+        cached = channel_cache.get(target_url)
+        if cached and (time.time() - cached['time']) < 120:
+            return cached['stream_url'], cached['referer'], cached['base_ts_url'], cached['query']
+
+        info = scrape_stream_info(target_url)
+        return info['stream_url'], info['referer'], info['base_ts_url'], info['query']
 
 @app.route('/ts')
 def proxy_ts():
@@ -151,46 +160,5 @@ def proxy_m3u8(path=''):
             resp = urllib.request.urlopen(req, context=ctx, timeout=3)
             content = resp.read().decode('utf-8', errors='ignore')
         except Exception:
-            # Token expired or failed! Scrape fresh token directly in 2s
-            info = scrape_stream_info(target_page_url)
-            stream_url, referer, base_ts_url, stream_query = info['stream_url'], info['referer'], info['base_ts_url'], info['query']
-            req = urllib.request.Request(stream_url, headers={'User-Agent': IPHONE_UA, 'Referer': referer})
-            resp = urllib.request.urlopen(req, context=ctx, timeout=3)
-            content = resp.read().decode('utf-8', errors='ignore')
-
-        lines = content.splitlines()
-        ts_entries = []
-        header_lines = []
-
-        i = 0
-        while i < len(lines):
-            line = lines[i]
-            if line.startswith('#EXTINF:'):
-                extinf = line
-                i += 1
-                if i < len(lines):
-                    ts_name = lines[i].strip()
-                    ts_entries.append((extinf, ts_name))
-            elif not line.strip().endswith('.ts') and '.ts?' not in line:
-                header_lines.append(line)
-            i += 1
-
-        ts_entries = ts_entries[-5:]
-
-        new_lines = list(header_lines)
-        for extinf, ts_name in ts_entries:
-            ts_target_url = urllib.parse.urljoin(base_ts_url, ts_name)
-            if stream_query:
-                ts_target_url += ('&' if '?' in ts_target_url else '?') + stream_query
-            proxy_ts_url = f"{base_domain_url}/ts?url=" + urllib.parse.quote(ts_target_url) + "&ref=" + urllib.parse.quote(referer)
-            new_lines.append(extinf)
-            new_lines.append(proxy_ts_url)
-
-        return Response('\n'.join(new_lines), status=200, content_type='application/vnd.apple.mpegurl', headers={'Access-Control-Allow-Origin': '*'})
-    except Exception as e:
-        if target_page_url in channel_cache:
-            channel_cache[target_page_url]['time'] = 0
-        return f"Error: {str(e)}", 500
-
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=8080)
+            with cache_lock:
+                
