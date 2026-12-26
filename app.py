@@ -2,9 +2,8 @@ from flask import Flask, request, Response
 import urllib.request
 import ssl
 
-ctx = ssl.create_default_context()
-ctx.check_hostname = False
-ctx.verify_mode = ssl.CERT_NONE
+# Bypass untrusted CDN SSL certificates
+ctx = ssl._create_unverified_context()
 
 app = Flask(__name__)
 
@@ -13,7 +12,7 @@ def proxy():
     target_url = request.args.get('url')
     ref = request.args.get('ref', 'https://sportsonliinne.click/')
     if not target_url:
-        return "Missing url", 400
+        return "Missing url parameter", 400
 
     req = urllib.request.Request(
         target_url,
@@ -27,7 +26,7 @@ def proxy():
             data = resp.read()
             return Response(data, status=200, content_type=resp.headers.get('Content-Type', 'video/mp2t'))
     except Exception as e:
-        return str(e), 500
+        return f"Fetch Error: {str(e)}", 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=8080)
