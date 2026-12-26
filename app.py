@@ -114,7 +114,7 @@ def proxy_ts():
 @app.route('/playlist.m3u')
 @app.route('/playlist.txt')
 def dynamic_playlist():
-    forward_host = request.headers.get('X-Forwarded-Host') or request.headers.get('Host') or 'ona-n4rz.onrender.com'
+    forward_host = request.headers.get('X-Forwarded-Host') or 'ona.behetfjaleper.com'
     scheme = 'https'
     try:
         req = urllib.request.Request('https://sportsoonline.click/247.txt', headers={'User-Agent': IPHONE_UA})
@@ -144,7 +144,7 @@ def proxy_m3u8(path=''):
     if path_lower == 'test':
         return "OK", 200
 
-    forward_host = request.headers.get('X-Forwarded-Host') or request.headers.get('Host') or 'ona-n4rz.onrender.com'
+    forward_host = request.headers.get('X-Forwarded-Host') or 'ona.behetfjaleper.com'
     scheme = 'https'
     base_domain_url = f"{scheme}://{forward_host}"
 
