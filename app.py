@@ -104,10 +104,12 @@ def proxy_ts():
         }
     )
     try:
-        with urllib.request.urlopen(req, context=ctx, timeout=8) as resp:
-            data = resp.read()
-            content_type = resp.headers.get('Content-Type', 'video/mp2t')
-            return Response(data, status=200, content_type=content_type)
+        def generate():
+            with urllib.request.urlopen(req, context=ctx, timeout=10) as resp:
+                while chunk := resp.read(64 * 1024):
+                    yield chunk
+
+        return Response(generate(), status=200, content_type='video/mp2t')
     except Exception as e:
         return f"TS Error: {str(e)}", 500
 
