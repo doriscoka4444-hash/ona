@@ -71,55 +71,64 @@ def os_path_dirname(path):
     return path[: path.rfind('/')] if '/' in path else ''
 
 def scrape_stream_info(target_url):
-    req1 = urllib.request.Request(target_url, headers={'User-Agent': IPHONE_UA})
-    html1 = (
-        urllib.request.urlopen(req1, context=ctx, timeout=3)
-        .read()
-        .decode('utf-8', errors='ignore')
-    )
-    iframe_m = re.search(r'iframe\s+src="([^"]+)"', html1)
-    if not iframe_m:
-        raise Exception('Iframe not found')
-    iframe_url = iframe_m.group(1)
+    try:
+        req1 = urllib.request.Request(target_url, headers={'User-Agent': IPHONE_UA})
+        html1 = (
+            urllib.request.urlopen(req1, context=ctx, timeout=3)
+            .read()
+            .decode('utf-8', errors='ignore')
+        )
+        iframe_m = re.search(r'iframe\s+src="([^"]+)"', html1)
+        if not iframe_m:
+            raise Exception('Iframe not found')
+        iframe_url = iframe_m.group(1)
 
-    req2 = urllib.request.Request(
-        iframe_url, headers={'User-Agent': IPHONE_UA, 'Referer': target_url}
-    )
-    html2 = (
-        urllib.request.urlopen(req2, context=ctx, timeout=3)
-        .read()
-        .decode('utf-8', errors='ignore')
-    )
-    m = re.search(r"window\._econfig\s*=\s*'([^']+)'", html2)
-    if not m:
-        raise Exception('econfig not found')
+        req2 = urllib.request.Request(
+            iframe_url, headers={'User-Agent': IPHONE_UA, 'Referer': target_url}
+        )
+        html2 = (
+            urllib.request.urlopen(req2, context=ctx, timeout=3)
+            .read()
+            .decode('utf-8', errors='ignore')
+        )
+        m = re.search(r"window\._econfig\s*=\s*'([^']+)'", html2)
+        if not m:
+            raise Exception('econfig not found')
 
-    config = decode_econfig(m.group(1).replace('\n', '').strip())
-    stream_url = config.get('stream_url_nop2p') or config.get('stream_url')
+        config = decode_econfig(m.group(1).replace('\n', '').strip())
+        stream_url = config.get('stream_url_nop2p') or config.get('stream_url')
 
-    parsed_stream = urllib.parse.urlparse(stream_url)
-    base_ts_url = (
-        parsed_stream.scheme
-        + '://'
-        + parsed_stream.netloc
-        + os_path_dirname(parsed_stream.path)
-        + '/'
-    )
+        parsed_stream = urllib.parse.urlparse(stream_url)
+        base_ts_url = (
+            parsed_stream.scheme
+            + '://'
+            + parsed_stream.netloc
+            + os_path_dirname(parsed_stream.path)
+            + '/'
+        )
 
-    res_info = {
-        'time': time.time(),
-        'stream_url': stream_url,
-        'referer': iframe_url,
-        'base_ts_url': base_ts_url,
-        'query': parsed_stream.query,
-    }
-    channel_cache[target_url] = res_info
-    return res_info
+        res_info = {
+            'time': time.time(),
+            'stream_url': stream_url,
+            'referer': iframe_url,
+            'base_ts_url': base_ts_url,
+            'query': parsed_stream.query,
+        }
+        channel_cache[target_url] = res_info
+        return res_info
+    except Exception as e:
+        if target_url in channel_cache:
+            channel_cache[target_url]['time'] = 0
+        raise e
 
-def get_fresh_stream_info(target_url):
+def get_stream_fast(target_url):
     now = time.time()
     cached = channel_cache.get(target_url)
-    if cached and (now - cached['time']) < 120:
+
+    # Return INSTANTLY in 0.05 seconds if cached
+    if cached:
+        if (now - cached['time']) >= 60:
+            threading.Thread(target=scrape_stream_info, args=(target_url,), daemon=True).start()
         return (
             cached['stream_url'],
             cached['referer'],
@@ -127,23 +136,13 @@ def get_fresh_stream_info(target_url):
             cached['query'],
         )
 
-    with cache_lock:
-        cached = channel_cache.get(target_url)
-        if cached and (time.time() - cached['time']) < 120:
-            return (
-                cached['stream_url'],
-                cached['referer'],
-                cached['base_ts_url'],
-                cached['query'],
-            )
-
-        info = scrape_stream_info(target_url)
-        return (
-            info['stream_url'],
-            info['referer'],
-            info['base_ts_url'],
-            info['query'],
-        )
+    info = scrape_stream_info(target_url)
+    return (
+        info['stream_url'],
+        info['referer'],
+        info['base_ts_url'],
+        info['query'],
+    )
 
 @app.route('/ts')
 def proxy_ts():
@@ -259,39 +258,18 @@ def proxy_m3u8(path=''):
             )
 
     try:
-        try:
-            (
-                stream_url,
-                referer,
-                base_ts_url,
-                stream_query,
-            ) = get_fresh_stream_info(target_page_url)
-            req = urllib.request.Request(
-                stream_url,
-                headers={'User-Agent': IPHONE_UA, 'Referer': referer},
-            )
-            resp = urllib.request.urlopen(req, context=ctx, timeout=3)
-            content = resp.read().decode('utf-8', errors='ignore')
-        except Exception:
-            with cache_lock:
-                info = scrape_stream_info(target_page_url)
-            (
-                stream_url,
-                referer,
-                base_ts_url,
-                stream_query,
-            ) = (
-                info['stream_url'],
-                info['referer'],
-                info['base_ts_url'],
-                info['query'],
-            )
-            req = urllib.request.Request(
-                stream_url,
-                headers={'User-Agent': IPHONE_UA, 'Referer': referer},
-            )
-            resp = urllib.request.urlopen(req, context=ctx, timeout=3)
-            content = resp.read().decode('utf-8', errors='ignore')
+        (
+            stream_url,
+            referer,
+            base_ts_url,
+            stream_query,
+        ) = get_stream_fast(target_page_url)
+        req = urllib.request.Request(
+            stream_url,
+            headers={'User-Agent': IPHONE_UA, 'Referer': referer},
+        )
+        resp = urllib.request.urlopen(req, context=ctx, timeout=3)
+        content = resp.read().decode('utf-8', errors='ignore')
 
         lines = content.splitlines()
         ts_entries = []
