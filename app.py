@@ -16,90 +16,35 @@ cache_lock = threading.Lock()
 
 IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2_1 like Mac OS X) AppleWebKit/605.1.55 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1'
 
-HTML_PLAYER = """<!DOCTYPE html>
+HTML_LIST = """<!DOCTYPE html>
 <html>
 <head>
-    <title>Live Sports Web Player</title>
+    <title>IPTV Live Playlist</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
     <style>
-        * { box-sizing: border-box; }
-        body { margin:0; background:#0f0f0f; color:#fff; font-family: sans-serif; display:flex; flex-direction: row; height:100vh; overflow:hidden; }
-        #sidebar { width:320px; background:#181818; overflow-y:auto; padding:15px; border-right: 1px solid #333; }
-        #player-container { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#000; padding:10px; }
-        video { width:100%; max-height:85vh; border-radius: 8px; outline: none; }
-        .channel-btn { display:block; width:100%; padding:12px; margin:6px 0; background:#282828; color:#fff; border:1px solid #3d3d3d; text-align:left; cursor:pointer; border-radius:6px; font-size:14px; transition: background 0.2s; }
-        .channel-btn:hover { background:#007bff; border-color: #007bff; }
-        .channel-btn.active { background:#28a745; border-color:#28a745; font-weight:bold; }
-        h2 { margin-top:0; font-size:18px; border-bottom:1px solid #333; padding-bottom:10px; color:#007bff; }
-        @media (max-width: 768px) {
-            body { flex-direction: column-reverse; }
-            #sidebar { width:100%; height:40vh; }
-            #player-container { height:60vh; }
-        }
+        body { margin:0; background:#0f0f0f; color:#fff; font-family: sans-serif; padding:20px; }
+        .header { margin-bottom: 20px; }
+        h2 { margin:0 0 10px 0; color:#007bff; }
+        .copy-btn { background:#007bff; color:#fff; border:none; padding:10px 18px; border-radius:5px; font-weight:bold; cursor:pointer; margin-bottom:15px; font-size:14px; }
+        .copy-btn:hover { background:#0056b3; }
+        pre { background:#181818; padding:20px; border-radius:8px; border:1px solid #333; overflow-x:auto; white-space:pre-wrap; word-break:break-all; color:#33ffff; font-family: monospace; font-size:14px; line-height:1.6; }
     </style>
 </head>
 <body>
-    <div id="sidebar">
-        <h2>⚽ Live Matches & Channels</h2>
-        <div id="channel-list">Loading live schedule...</div>
+    <div class="header">
+        <h2>⚽ Live Sports M3U Playlist</h2>
+        <button class="copy-btn" onclick="navigator.clipboard.writeText(window.location.origin + '/playlist.m3u'); alert('Playlist URL copied to clipboard!')">📋 Copy Playlist URL</button>
     </div>
-    <div id="player-container">
-        <video id="video" controls autoplay playsinline></video>
-    </div>
+    <pre id="content">Loading live playlist...</pre>
     <script>
-        const video = document.getElementById('video');
-        let hls;
-
         fetch('/playlist.m3u')
             .then(r => r.text())
             .then(data => {
-                const list = document.getElementById('channel-list');
-                list.innerHTML = '';
-                const lines = data.split('\\n');
-                let firstUrl = '';
-                for (let i = 0; i < lines.length; i++) {
-                    if (lines[i].startsWith('#EXTINF:')) {
-                        const title = lines[i].split(',')[1] || 'Live Channel';
-                        const url = lines[i+1] ? lines[i+1].trim() : '';
-                        if (url && url.startsWith('http')) {
-                            if (!firstUrl) firstUrl = url;
-                            const btn = document.createElement('button');
-                            btn.className = 'channel-btn';
-                            btn.innerText = title;
-                            btn.onclick = () => {
-                                document.querySelectorAll('.channel-btn').forEach(b => b.classList.remove('active'));
-                                btn.classList.add('active');
-                                playStream(url);
-                            };
-                            list.appendChild(btn);
-                        }
-                    }
-                }
-                if (firstUrl) {
-                    const firstBtn = list.querySelector('.channel-btn');
-                    if (firstBtn) firstBtn.click();
-                }
+                document.getElementById('content').textContent = data;
             })
             .catch(e => {
-                document.getElementById('channel-list').innerText = 'Error loading playlist: ' + e;
+                document.getElementById('content').textContent = 'Error loading playlist: ' + e;
             });
-
-        function playStream(url) {
-            if (Hls.isSupported()) {
-                if (hls) hls.destroy();
-                hls = new Hls({
-                    enableWorker: true,
-                    lowLatencyMode: true
-                });
-                hls.loadSource(url);
-                hls.attachMedia(video);
-                hls.on(Hls.Events.MANIFEST_PARSED, () => video.play());
-            } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-                video.src = url;
-                video.play();
-            }
-        }
     </script>
 </body>
 </html>
@@ -282,8 +227,8 @@ def dynamic_playlist():
     )
 
 @app.route('/')
-def web_player():
-    return HTML_PLAYER
+def web_playlist_list():
+    return HTML_LIST
 
 @app.route('/<path:path>')
 def proxy_m3u8(path=''):
