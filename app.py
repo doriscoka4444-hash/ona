@@ -149,42 +149,54 @@ def dynamic_playlist():
         or 'ona-n4rz.onrender.com'
     )
     scheme = 'https'
-    try:
-        req = urllib.request.Request(
-            'https://sportsoonline.click/247.txt',
-            headers={'User-Agent': IPHONE_UA},
-        )
-        text = (
-            urllib.request.urlopen(req, context=ctx, timeout=5)
-            .read()
-            .decode('utf-8', errors='ignore')
-        )
-        lines = text.splitlines()
-        m3u_lines = ['#EXTM3U']
-        for line in lines:
-            if 'http' in line:
-                parts = line.split(' - ') if ' - ' in line else line.split(' | ')
-                if len(parts) >= 2:
-                    title = parts[0].strip('﻿\t ')
-                    link = parts[1].strip()
+    sources = [
+        'https://sportsonline.st/prog.txt',
+        'https://sportsoonline.click/247.txt',
+    ]
+
+    m3u_lines = ['#EXTM3U']
+    seen_channels = set()
+
+    for src_url in sources:
+        try:
+            req = urllib.request.Request(
+                src_url, headers={'User-Agent': IPHONE_UA}
+            )
+            text = (
+                urllib.request.urlopen(req, context=ctx, timeout=5)
+                .read()
+                .decode('utf-8', errors='ignore')
+            )
+            for line in text.splitlines():
+                if 'http' in line:
                     m = re.search(
-                        r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', link
+                        r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', line
                     )
                     if m:
                         cat, ch = m.group(1), m.group(2)
-                        proxy_url = f'{scheme}://{forward_host}/{cat}/{ch}.m3u8'
-                        m3u_lines.append(
-                            f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}'
-                        )
-                        m3u_lines.append(proxy_url)
-        return Response(
-            '\n'.join(m3u_lines),
-            status=200,
-            content_type='application/vnd.apple.mpegurl',
-            headers={'Access-Control-Allow-Origin': '*'},
-        )
-    except Exception as e:
-        return f'#EXTM3U\n# Error generating playlist: {str(e)}', 500
+                        key = f'{cat}/{ch}'
+                        if key not in seen_channels:
+                            seen_channels.add(key)
+                            parts = re.split(r'\s*[\|-]\s*', line)
+                            title = (
+                                parts[0].strip('﻿\t ')
+                                if len(parts) >= 2
+                                else f'{cat.upper()} {ch.upper()}'
+                            )
+                            proxy_url = f'{scheme}://{forward_host}/{cat}/{ch}.m3u8'
+                            m3u_lines.append(
+                                f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}'
+                            )
+                            m3u_lines.append(proxy_url)
+        except Exception:
+            continue
+
+    return Response(
+        '\n'.join(m3u_lines),
+        status=200,
+        content_type='application/vnd.apple.mpegurl',
+        headers={'Access-Control-Allow-Origin': '*'},
+    )
 
 
 @app.route('/')
