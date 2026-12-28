@@ -1,15 +1,19 @@
 from flask import Flask, request, Response
-import urllib.request
+import requests
 import urllib.parse
 import re
 import base64
 import json
 import time
-import ssl
 import threading
 
-ctx = ssl._create_unverified_context()
 app = Flask(__name__)
+
+# Persistent connection pool to eliminate SSL handshake delays
+session = requests.Session()
+adapter = requests.adapters.HTTPAdapter(pool_connections=100, pool_maxsize=100)
+session.mount('https://', adapter)
+session.mount('http://', adapter)
 
 channel_cache = {}
 cache_lock = threading.Lock()
@@ -72,26 +76,14 @@ def os_path_dirname(path):
 
 def scrape_stream_info(target_url):
     try:
-        req1 = urllib.request.Request(target_url, headers={'User-Agent': IPHONE_UA})
-        html1 = (
-            urllib.request.urlopen(req1, context=ctx, timeout=3)
-            .read()
-            .decode('utf-8', errors='ignore')
-        )
-        iframe_m = re.search(r'iframe\s+src="([^"]+)"', html1)
+        r1 = session.get(target_url, headers={'User-Agent': IPHONE_UA}, timeout=3, verify=False)
+        iframe_m = re.search(r'iframe\s+src="([^"]+)"', r1.text)
         if not iframe_m:
             raise Exception('Iframe not found')
         iframe_url = iframe_m.group(1)
 
-        req2 = urllib.request.Request(
-            iframe_url, headers={'User-Agent': IPHONE_UA, 'Referer': target_url}
-        )
-        html2 = (
-            urllib.request.urlopen(req2, context=ctx, timeout=3)
-            .read()
-            .decode('utf-8', errors='ignore')
-        )
-        m = re.search(r"window\._econfig\s*=\s*'([^']+)'", html2)
+        r2 = session.get(iframe_url, headers={'User-Agent': IPHONE_UA, 'Referer': target_url}, timeout=3, verify=False)
+        m = re.search(r"window\._econfig\s*=\s*'([^']+)'", r2.text)
         if not m:
             raise Exception('econfig not found')
 
@@ -125,7 +117,6 @@ def get_stream_fast(target_url):
     now = time.time()
     cached = channel_cache.get(target_url)
 
-    # Return INSTANTLY in 0.05 seconds if cached
     if cached:
         if (now - cached['time']) >= 60:
             threading.Thread(target=scrape_stream_info, args=(target_url,), daemon=True).start()
@@ -151,15 +142,11 @@ def proxy_ts():
     if not ts_url:
         return 'Missing url parameter', 400
 
-    req = urllib.request.Request(
-        ts_url, headers={'User-Agent': IPHONE_UA, 'Referer': ref_url}
-    )
     try:
-        resp = urllib.request.urlopen(req, context=ctx, timeout=6)
-        data = resp.read()
+        resp = session.get(ts_url, headers={'User-Agent': IPHONE_UA, 'Referer': ref_url}, timeout=5, verify=False)
         content_type = resp.headers.get('Content-Type', 'video/mp2t')
         return Response(
-            data,
+            resp.content,
             status=200,
             content_type=content_type,
             headers={'Access-Control-Allow-Origin': '*'},
@@ -186,15 +173,8 @@ def dynamic_playlist():
 
     for src_url in sources:
         try:
-            req = urllib.request.Request(
-                src_url, headers={'User-Agent': IPHONE_UA}
-            )
-            text = (
-                urllib.request.urlopen(req, context=ctx, timeout=5)
-                .read()
-                .decode('utf-8', errors='ignore')
-            )
-            for line in text.splitlines():
+            r = session.get(src_url, headers={'User-Agent': IPHONE_UA}, timeout=4, verify=False)
+            for line in r.text.splitlines():
                 if 'http' in line:
                     m = re.search(
                         r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', line
@@ -264,12 +244,8 @@ def proxy_m3u8(path=''):
             base_ts_url,
             stream_query,
         ) = get_stream_fast(target_page_url)
-        req = urllib.request.Request(
-            stream_url,
-            headers={'User-Agent': IPHONE_UA, 'Referer': referer},
-        )
-        resp = urllib.request.urlopen(req, context=ctx, timeout=3)
-        content = resp.read().decode('utf-8', errors='ignore')
+        resp = session.get(stream_url, headers={'User-Agent': IPHONE_UA, 'Referer': referer}, timeout=3, verify=False)
+        content = resp.text
 
         lines = content.splitlines()
         ts_entries = []
@@ -288,7 +264,7 @@ def proxy_m3u8(path=''):
                 header_lines.append(line)
             i += 1
 
-        ts_entries = ts_entries[-5:]
+        ts_entries = ts_entries[-3:]
 
         new_lines = list(header_lines)
         for extinf, ts_name in ts_entries:
