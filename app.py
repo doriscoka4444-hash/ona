@@ -9,13 +9,15 @@ import threading
 
 app = Flask(__name__)
 
-# Ultra-fast HTTP session pool
+# Persistent connection pool to eliminate SSL handshake delays
 session = requests.Session()
-adapter = requests.adapters.HTTPAdapter(pool_connections=200, pool_maxsize=200)
+adapter = requests.adapters.HTTPAdapter(pool_connections=50, pool_maxsize=50)
 session.mount('https://', adapter)
 session.mount('http://', adapter)
 
 channel_cache = {}
+cache_lock = threading.Lock()
+
 IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2_1 like Mac OS X) AppleWebKit/605.1.55 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1'
 
 HTML_LIST = """<!DOCTYPE html>
@@ -74,13 +76,13 @@ def os_path_dirname(path):
 
 def scrape_stream_info(target_url):
     try:
-        r1 = session.get(target_url, headers={'User-Agent': IPHONE_UA}, timeout=2, verify=False)
+        r1 = session.get(target_url, headers={'User-Agent': IPHONE_UA}, timeout=2.5, verify=False)
         iframe_m = re.search(r'iframe\s+src="([^"]+)"', r1.text)
         if not iframe_m:
             raise Exception('Iframe not found')
         iframe_url = iframe_m.group(1)
 
-        r2 = session.get(iframe_url, headers={'User-Agent': IPHONE_UA, 'Referer': target_url}, timeout=2, verify=False)
+        r2 = session.get(iframe_url, headers={'User-Agent': IPHONE_UA, 'Referer': target_url}, timeout=2.5, verify=False)
         m = re.search(r"window\._econfig\s*=\s*'([^']+)'", r2.text)
         if not m:
             raise Exception('econfig not found')
@@ -115,10 +117,7 @@ def get_stream_fast(target_url):
     now = time.time()
     cached = channel_cache.get(target_url)
 
-    # Extreme speed: return cached result instantly (0.01s)
-    if cached:
-        if (now - cached['time']) >= 40:
-            threading.Thread(target=scrape_stream_info, args=(target_url,), daemon=True).start()
+    if cached and (now - cached['time']) < 120:
         return (
             cached['stream_url'],
             cached['referer'],
@@ -126,40 +125,23 @@ def get_stream_fast(target_url):
             cached['query'],
         )
 
-    info = scrape_stream_info(target_url)
-    return (
-        info['stream_url'],
-        info['referer'],
-        info['base_ts_url'],
-        info['query'],
-    )
+    with cache_lock:
+        cached = channel_cache.get(target_url)
+        if cached and (time.time() - cached['time']) < 120:
+            return (
+                cached['stream_url'],
+                cached['referer'],
+                cached['base_ts_url'],
+                cached['query'],
+            )
 
-# Background auto-warmer thread keeps ALL active channels warm in RAM 24/7
-def background_warmer():
-    while True:
-        try:
-            sources = ['https://sportsonline.st/prog.txt', 'https://sportsoonline.click/247.txt']
-            for src in sources:
-                try:
-                    r = session.get(src, headers={'User-Agent': IPHONE_UA}, timeout=3, verify=False)
-                    for line in r.text.splitlines():
-                        if 'http' in line:
-                            m = re.search(r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', line)
-                            if m:
-                                url = f"https://sportsoonline.click/channels/{m.group(1)}/{m.group(2)}.php"
-                                if url not in channel_cache or (time.time() - channel_cache[url]['time']) > 45:
-                                    try:
-                                        scrape_stream_info(url)
-                                    except Exception:
-                                        pass
-                                    time.sleep(0.1)
-                except Exception:
-                    pass
-        except Exception:
-            pass
-        time.sleep(40)
-
-threading.Thread(target=background_warmer, daemon=True).start()
+        info = scrape_stream_info(target_url)
+        return (
+            info['stream_url'],
+            info['referer'],
+            info['base_ts_url'],
+            info['query'],
+        )
 
 @app.route('/ts')
 def proxy_ts():
@@ -269,7 +251,7 @@ def proxy_m3u8(path=''):
             base_ts_url,
             stream_query,
         ) = get_stream_fast(target_page_url)
-        resp = session.get(stream_url, headers={'User-Agent': IPHONE_UA, 'Referer': referer}, timeout=2, verify=False)
+        resp = session.get(stream_url, headers={'User-Agent': IPHONE_UA, 'Referer': referer}, timeout=3, verify=False)
         content = resp.text
 
         lines = content.splitlines()
@@ -289,7 +271,7 @@ def proxy_m3u8(path=''):
                 header_lines.append(line)
             i += 1
 
-        ts_entries = ts_entries[-2:]
+        ts_entries = ts_entries[-3:]
 
         new_lines = list(header_lines)
         for extinf, ts_name in ts_entries:
