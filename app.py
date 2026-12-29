@@ -20,7 +20,6 @@ cache_lock = threading.Lock()
 
 IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2_1 like Mac OS X) AppleWebKit/605.1.55 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1'
 
-# 100% Pure Custom HTML5 Video Player - Zero External IFrames or Website Embeds
 CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -112,7 +111,7 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
                                 card.innerHTML = `
                                     <div class="match-info">
                                         <div class="match-title">${title}</div>
-                                        <div class="match-badge">RAW STREAM: ${matchKey.toUpperCase()}</div>
+                                        <div class="match-badge">STREAM: ${matchKey.toUpperCase()}</div>
                                     </div>
                                     <div class="actions">
                                         <a href="${directLink}" class="action-btn btn-play">▶ Play Pure Player</a>
@@ -238,6 +237,16 @@ def get_stream_fast(target_url):
             info['base_ts_url'],
             info['query'],
         )
+
+@app.route('/sirtv')
+def sirtv_proxy():
+    match_id = request.args.get('match', '4741922')
+    sirtv_url = f"https://n2.sirtv.info/hard/2908c7d4425d87350.html?match={match_id}"
+    try:
+        r = session.get(sirtv_url, headers={'User-Agent': IPHONE_UA}, timeout=5, verify=False)
+        return Response(r.content, status=200, content_type='text/html')
+    except Exception as e:
+        return f"Error loading SirTV match: {str(e)}", 500
 
 @app.route('/ts')
 def proxy_ts():
