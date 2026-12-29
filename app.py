@@ -9,9 +9,9 @@ import threading
 
 app = Flask(__name__)
 
-# Ultra-fast HTTP session pool
+# Ultra-fast HTTP session pool for sportsonline.st
 session = requests.Session()
-adapter = requests.adapters.HTTPAdapter(pool_connections=50, pool_maxsize=50)
+adapter = requests.adapters.HTTPAdapter(pool_connections=100, pool_maxsize=100)
 session.mount('https://', adapter)
 session.mount('http://', adapter)
 
@@ -20,129 +20,76 @@ cache_lock = threading.Lock()
 
 IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2_1 like Mac OS X) AppleWebKit/605.1.55 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1'
 
-# 100% Pure Custom HTML5 Video Player - ZERO IFrames or Third-Party Embeds
-CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
+# Clean M3U Text List View for Homepage
+HTML_LIST = """<!DOCTYPE html>
+<html>
+<head>
+    <title>IPTV Live Playlist</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body { margin:0; background:#0f0f0f; color:#fff; font-family: sans-serif; padding:20px; }
+        .header { margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; padding-bottom: 15px; }
+        h2 { margin:0; color:#00e5ff; font-size: 20px; }
+        .copy-btn { background:#007bff; color:#fff; border:none; padding:10px 18px; border-radius:6px; font-weight:bold; cursor:pointer; font-size:14px; transition: background 0.2s; }
+        .copy-btn:hover { background:#0056b3; }
+        pre { background:#181818; padding:20px; border-radius:8px; border:1px solid #333; overflow-x:auto; white-space:pre-wrap; word-break:break-all; color:#33ffff; font-family: monospace; font-size:14px; line-height:1.6; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h2>⚽ Live Sports M3U Playlist</h2>
+        <button class="copy-btn" onclick="navigator.clipboard.writeText(window.location.origin + '/playlist.m3u'); alert('Playlist URL copied to clipboard!')">📋 Copy Playlist URL</button>
+    </div>
+    <pre id="content">Loading live playlist...</pre>
+    <script>
+        fetch('/playlist.m3u')
+            .then(r => r.text())
+            .then(data => {
+                document.getElementById('content').textContent = data;
+            })
+            .catch(e => {
+                document.getElementById('content').textContent = 'Error loading playlist: ' + e;
+            });
+    </script>
+</body>
+</html>
+"""
+
+# Fullscreen Player Page (When match query parameter is present)
+FULLSCREEN_PLAYER = """<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OnaTV - Pure HLS Video Player</title>
+    <title>OnaTV - Fullscreen Player</title>
     <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { background: #000; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; min-height: 100vh; }
-        
-        body.direct-match-mode { height: 100vh; overflow: hidden; display: flex; }
-        body.direct-match-mode #dashboard-view { display: none !important; }
-        body.direct-match-mode #fullscreen-player-view { display: flex !important; width: 100vw; height: 100vh; background: #000; }
-        
-        #fullscreen-player-view { display: none; width: 100vw; height: 100vh; background: #000; justify-content: center; align-items: center; position: relative; }
+        body { background: #000; color: #fff; font-family: sans-serif; height: 100vh; overflow: hidden; display: flex; }
+        #fullscreen-player-view { width: 100vw; height: 100vh; background: #000; display: flex; justify-content: center; align-items: center; position: relative; }
         video { width: 100%; height: 100%; object-fit: contain; outline: none; background: #000; }
-
-        .back-btn { position: absolute; top: 15px; left: 15px; z-index: 100; background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; padding: 8px 14px; border-radius: 6px; text-decoration: none; font-size: 13px; backdrop-filter: blur(8px); transition: background 0.2s; }
-        .back-btn:hover { background: #007bff; border-color: #007bff; }
-
-        #dashboard-view { max-width: 900px; margin: 0 auto; padding: 25px 15px; }
-        header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 25px; border-bottom: 1px solid #1e2638; padding-bottom: 15px; }
-        .logo { font-size: 22px; font-weight: bold; color: #00e5ff; display: flex; align-items: center; gap: 10px; }
-        .live-tag { background: #ff0055; color: #fff; font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; animation: pulse 1.5s infinite; }
-        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-        
-        .matches-grid { display: flex; flex-direction: column; gap: 12px; }
-        .match-card { background: #121620; border: 1px solid #1e2638; padding: 16px 20px; border-radius: 10px; display: flex; align-items: center; justify-content: space-between; transition: all 0.2s ease; }
-        .match-card:hover { border-color: #00e5ff; background: #171d2b; }
-        .match-info { display: flex; flex-direction: column; gap: 6px; }
-        .match-title { font-size: 15px; font-weight: 600; color: #f1f5f9; }
-        .match-badge { font-size: 11px; background: rgba(0, 229, 255, 0.12); color: #00e5ff; padding: 3px 8px; border-radius: 4px; width: max-content; font-weight: 600; }
-        
-        .actions { display: flex; align-items: center; gap: 10px; }
-        .action-btn { padding: 9px 16px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; border: none; transition: all 0.2s; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
-        .btn-play { background: #007bff; color: #fff; }
-        .btn-play:hover { background: #0056b3; }
-        .btn-copy { background: #28a745; color: #fff; }
-        .btn-copy:hover { background: #1e7e34; }
+        .back-btn { position: absolute; top: 15px; left: 15px; z-index: 100; background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; padding: 8px 14px; border-radius: 6px; text-decoration: none; font-size: 13px; backdrop-filter: blur(8px); }
+        .back-btn:hover { background: #007bff; }
     </style>
 </head>
 <body>
-
     <div id="fullscreen-player-view">
-        <a href="/" class="back-btn">← All Matches</a>
+        <a href="/" class="back-btn">← M3U List</a>
         <video id="fs-video" controls autoplay playsinline></video>
     </div>
-
-    <div id="dashboard-view">
-        <header>
-            <div class="logo">⚽ OnaTV Pure Player <span class="live-tag">LIVE</span></div>
-            <a href="/playlist.m3u" target="_blank" style="color:#00e5ff; font-size:13px; text-decoration:none;">📋 Download .M3U Playlist</a>
-        </header>
-
-        <div class="matches-grid" id="matchesList">Loading live schedule...</div>
-    </div>
-
     <script>
         const urlParams = new URLSearchParams(window.location.search);
         const matchParam = urlParams.get('match') || urlParams.get('ch') || urlParams.get('id');
-
         if (matchParam) {
-            document.body.classList.add('direct-match-mode');
-            const cleanMatch = matchParam.replace('sirtv_', '');
-            const streamUrl = `/${cleanMatch}.m3u8`;
-            playFullscreenStream(streamUrl);
-        } else {
-            loadMatchesDashboard();
-        }
-
-        function loadMatchesDashboard() {
-            fetch('/playlist.m3u')
-                .then(r => r.text())
-                .then(data => {
-                    const list = document.getElementById('matchesList');
-                    list.innerHTML = '';
-                    const lines = data.split('\\n');
-                    
-                    for (let i = 0; i < lines.length; i++) {
-                        if (lines[i].startsWith('#EXTINF:')) {
-                            const title = lines[i].split(',')[1] || 'Live Match';
-                            const url = lines[i+1] ? lines[i+1].trim() : '';
-                            if (url && url.startsWith('http')) {
-                                const matchKey = url.split('/').pop().replace('.m3u8', '').toLowerCase();
-                                const directLink = `${window.location.origin}/?match=${matchKey}`;
-                                
-                                const card = document.createElement('div');
-                                card.className = 'match-card';
-                                card.innerHTML = `
-                                    <div class="match-info">
-                                        <div class="match-title">${title}</div>
-                                        <div class="match-badge">STREAM: ${matchKey.toUpperCase()}</div>
-                                    </div>
-                                    <div class="actions">
-                                        <a href="${directLink}" class="action-btn btn-play">▶ Play Pure Player</a>
-                                        <button class="action-btn btn-copy" onclick="copyLink('${directLink}', this)">🔗 Copy Match Link</button>
-                                    </div>
-                                `;
-                                list.appendChild(card);
-                            }
-                        }
-                    }
-                });
-        }
-
-        function copyLink(link, btn) {
-            navigator.clipboard.writeText(link);
-            const orig = btn.innerHTML;
-            btn.innerHTML = '✅ Copied!';
-            setTimeout(() => btn.innerHTML = orig, 1500);
-        }
-
-        function playFullscreenStream(url) {
+            const streamUrl = `/${matchParam}.m3u8`;
             const video = document.getElementById('fs-video');
             if (Hls.isSupported()) {
                 const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
-                hls.loadSource(url);
+                hls.loadSource(streamUrl);
                 hls.attachMedia(video);
                 hls.on(Hls.Events.MANIFEST_PARSED, () => video.play());
             } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-                video.src = url;
+                video.src = streamUrl;
                 video.play();
             }
         }
@@ -310,8 +257,13 @@ def dynamic_playlist():
     )
 
 @app.route('/')
-def custom_player_ui():
-    return CUSTOM_WEB_PLAYER
+def home_page():
+    # If ?match= or ?ch= is in URL, open Fullscreen Video Player!
+    match_param = request.args.get('match') or request.args.get('ch') or request.args.get('id')
+    if match_param:
+        return FULLSCREEN_PLAYER
+    # Otherwise, show clean M3U Playlist Text List
+    return HTML_LIST
 
 @app.route('/<path:path>')
 def proxy_m3u8(path=''):
