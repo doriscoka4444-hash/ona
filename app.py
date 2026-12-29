@@ -25,116 +25,123 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OnaTV - Live Sports Player</title>
+    <title>OnaTV - Live Sports</title>
     <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { background: #000; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+        body { background: #0a0c10; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; min-height: 100vh; }
         
-        #player-container { flex: 1; width: 100%; height: 100%; position: relative; display: flex; justify-content: center; align-items: center; background: #000; }
+        /* Direct Match Mode: Fullscreen Video Only */
+        body.direct-match-mode { height: 100vh; overflow: hidden; display: flex; }
+        body.direct-match-mode #dashboard-view { display: none !important; }
+        body.direct-match-mode #fullscreen-player-view { display: flex !important; width: 100vw; height: 100vh; background: #000; }
+        
+        #fullscreen-player-view { display: none; width: 100vw; height: 100vh; background: #000; justify-content: center; align-items: center; position: relative; }
         video { width: 100%; height: 100%; object-fit: contain; outline: none; }
 
-        .top-bar { position: absolute; top: 15px; left: 15px; right: 15px; z-index: 100; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
-        .menu-btn { background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; padding: 10px 16px; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 600; backdrop-filter: blur(8px); pointer-events: auto; transition: background 0.2s; }
-        .menu-btn:hover { background: rgba(0, 123, 255, 0.8); border-color: #007bff; }
-        .now-playing { background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(8px); padding: 8px 16px; border-radius: 8px; font-size: 13px; color: #00e5ff; border: 1px solid rgba(255,255,255,0.1); }
+        .back-btn { position: absolute; top: 15px; left: 15px; z-index: 100; background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; padding: 8px 14px; border-radius: 6px; text-decoration: none; font-size: 13px; backdrop-filter: blur(8px); transition: background 0.2s; }
+        .back-btn:hover { background: #007bff; border-color: #007bff; }
 
-        .sidebar-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 1000; display: none; backdrop-filter: blur(4px); }
-        .sidebar-overlay.show { display: block; }
-        .sidebar { position: fixed; top: 0; left: -360px; width: 360px; height: 100%; background: #121620; border-right: 1px solid #1e2638; display: flex; flex-direction: column; z-index: 1001; transition: left 0.3s ease; box-shadow: 5px 0 25px rgba(0,0,0,0.8); }
-        .sidebar.show { left: 0; }
-        .sidebar-header { padding: 20px; border-bottom: 1px solid #1e2638; display: flex; justify-content: space-between; align-items: center; font-size: 15px; font-weight: 700; color: #fff; }
-        .close-btn { background: none; border: none; color: #aaa; font-size: 22px; cursor: pointer; }
-        .close-btn:hover { color: #fff; }
-        .channel-list { flex: 1; overflow-y: auto; padding: 15px; }
+        /* Dashboard View (List Mode) */
+        #dashboard-view { max-width: 900px; margin: 0 auto; padding: 25px 15px; }
+        header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 25px; border-bottom: 1px solid #1e2638; padding-bottom: 15px; }
+        .logo { font-size: 22px; font-weight: bold; color: #00e5ff; display: flex; align-items: center; gap: 10px; }
+        .live-tag { background: #ff0055; color: #fff; font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
         
-        .channel-card { background: #1a202c; border: 1px solid #2d3748; padding: 12px 15px; border-radius: 8px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s ease; display: flex; align-items: center; justify-content: space-between; }
-        .channel-card:hover { background: #2b3649; border-color: #00e5ff; }
-        .channel-card.active { background: linear-gradient(135deg, #0072ff, #00c6ff); border-color: #00c6ff; font-weight: bold; }
-        .channel-title { font-size: 13px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-        .channel-badge { font-size: 10px; background: rgba(0,229,255,0.15); color: #00e5ff; padding: 2px 6px; border-radius: 4px; }
-        .channel-card.active .channel-badge { background: rgba(255,255,255,0.25); color: #fff; }
+        .matches-grid { display: flex; flex-direction: column; gap: 12px; }
+        .match-card { background: #121620; border: 1px solid #1e2638; padding: 16px 20px; border-radius: 10px; display: flex; align-items: center; justify-content: space-between; transition: all 0.2s ease; }
+        .match-card:hover { border-color: #00e5ff; background: #171d2b; }
+        .match-info { display: flex; flex-direction: column; gap: 6px; }
+        .match-title { font-size: 15px; font-weight: 600; color: #f1f5f9; }
+        .match-badge { font-size: 11px; background: rgba(0, 229, 255, 0.12); color: #00e5ff; padding: 3px 8px; border-radius: 4px; width: max-content; font-weight: 600; }
+        
+        .actions { display: flex; align-items: center; gap: 10px; }
+        .action-btn { padding: 9px 16px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; border: none; transition: all 0.2s; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+        .btn-play { background: #007bff; color: #fff; }
+        .btn-play:hover { background: #0056b3; }
+        .btn-copy { background: #28a745; color: #fff; }
+        .btn-copy:hover { background: #1e7e34; }
     </style>
 </head>
 <body>
-    <div class="top-bar">
-        <button class="menu-btn" onclick="toggleSidebar()">☰ Choose Match / Channel</button>
-        <div class="now-playing" id="nowPlaying">Select a match</div>
+
+    <!-- FULLSCREEN PLAYER VIEW (When opened via direct match link) -->
+    <div id="fullscreen-player-view">
+        <a href="/" class="back-btn">← All Matches</a>
+        <video id="fs-video" controls autoplay playsinline></video>
     </div>
 
-    <div id="player-container">
-        <video id="video" controls autoplay playsinline></video>
-    </div>
+    <!-- DASHBOARD VIEW (List of Matches + Copy Links) -->
+    <div id="dashboard-view">
+        <header>
+            <div class="logo">⚽ OnaTV Live Matches <span class="live-tag">LIVE</span></div>
+            <a href="/playlist.m3u" target="_blank" style="color:#00e5ff; font-size:13px; text-decoration:none;">📋 Download .M3U Playlist</a>
+        </header>
 
-    <div class="sidebar-overlay" id="overlay" onclick="toggleSidebar()"></div>
-    <div class="sidebar" id="sidebar">
-        <div class="sidebar-header">
-            <span>⚽ Live Matches & Channels</span>
-            <button class="close-btn" onclick="toggleSidebar()">&times;</button>
-        </div>
-        <div class="channel-list" id="channelList">Loading live streams...</div>
+        <div class="matches-grid" id="matchesList">Loading live schedule...</div>
     </div>
 
     <script>
-        const video = document.getElementById('video');
-        let hls;
+        const urlParams = new URLSearchParams(window.location.search);
+        const matchParam = urlParams.get('match') || urlParams.get('ch') || urlParams.get('id');
 
-        function toggleSidebar() {
-            document.getElementById('sidebar').classList.toggle('show');
-            document.getElementById('overlay').classList.toggle('show');
+        if (matchParam) {
+            // Direct Link Mode: Show ONLY Full Screen Video
+            document.body.classList.add('direct-match-mode');
+            const streamUrl = `/${matchParam}.m3u8`;
+            playFullscreenStream(streamUrl);
+        } else {
+            // Dashboard Mode: Show Matches Information List
+            loadMatchesDashboard();
         }
 
-        fetch('/playlist.m3u')
-            .then(r => r.text())
-            .then(data => {
-                const list = document.getElementById('channelList');
-                list.innerHTML = '';
-                const lines = data.split('\\n');
-                let firstUrl = '';
-                let firstTitle = '';
-                
-                for (let i = 0; i < lines.length; i++) {
-                    if (lines[i].startsWith('#EXTINF:')) {
-                        const title = lines[i].split(',')[1] || 'Live Match';
-                        const url = lines[i+1] ? lines[i+1].trim() : '';
-                        if (url && url.startsWith('http')) {
-                            if (!firstUrl) { firstUrl = url; firstTitle = title; }
-                            const matchKey = url.split('/').pop().replace('.m3u8', '').toLowerCase();
-                            const card = document.createElement('div');
-                            card.className = 'channel-card';
-                            card.innerHTML = `
-                                <div>
-                                    <div class="channel-title">${title}</div>
-                                    <div class="channel-badge">${matchKey.toUpperCase()}</div>
-                                </div>
-                                <span style="color:#00e5ff;font-weight:bold">▶</span>
-                            `;
-                            card.onclick = () => {
-                                document.querySelectorAll('.channel-card').forEach(c => c.classList.remove('active'));
-                                card.classList.add('active');
-                                document.getElementById('nowPlaying').innerText = title;
-                                toggleSidebar();
-                                playStream(url);
-                            };
-                            list.appendChild(card);
+        function loadMatchesDashboard() {
+            fetch('/playlist.m3u')
+                .then(r => r.text())
+                .then(data => {
+                    const list = document.getElementById('matchesList');
+                    list.innerHTML = '';
+                    const lines = data.split('\\n');
+                    
+                    for (let i = 0; i < lines.length; i++) {
+                        if (lines[i].startsWith('#EXTINF:')) {
+                            const title = lines[i].split(',')[1] || 'Live Match';
+                            const url = lines[i+1] ? lines[i+1].trim() : '';
+                            if (url && url.startsWith('http')) {
+                                const matchKey = url.split('/').pop().replace('.m3u8', '').toLowerCase();
+                                const directLink = `${window.location.origin}/?match=${matchKey}`;
+                                
+                                const card = document.createElement('div');
+                                card.className = 'match-card';
+                                card.innerHTML = `
+                                    <div class="match-info">
+                                        <div class="match-title">${title}</div>
+                                        <div class="match-badge">CHANNEL: ${matchKey.toUpperCase()}</div>
+                                    </div>
+                                    <div class="actions">
+                                        <a href="${directLink}" class="action-btn btn-play">▶ Play Fullscreen</a>
+                                        <button class="action-btn btn-copy" onclick="copyLink('${directLink}', this)">🔗 Copy Match Link</button>
+                                    </div>
+                                `;
+                                list.appendChild(card);
+                            }
                         }
                     }
-                }
-                
-                if (firstUrl) {
-                    const firstCard = list.querySelector('.channel-card');
-                    if (firstCard) {
-                        firstCard.classList.add('active');
-                        document.getElementById('nowPlaying').innerText = firstTitle;
-                        playStream(firstUrl);
-                    }
-                }
-            });
+                });
+        }
 
-        function playStream(url) {
+        function copyLink(link, btn) {
+            navigator.clipboard.writeText(link);
+            const orig = btn.innerHTML;
+            btn.innerHTML = '✅ Copied!';
+            setTimeout(() => btn.innerHTML = orig, 1500);
+        }
+
+        function playFullscreenStream(url) {
+            const video = document.getElementById('fs-video');
             if (Hls.isSupported()) {
-                if (hls) hls.destroy();
-                hls = new Hls({ enableWorker: true, lowLatencyMode: true });
+                const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
                 hls.loadSource(url);
                 hls.attachMedia(video);
                 hls.on(Hls.Events.MANIFEST_PARSED, () => video.play());
