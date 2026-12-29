@@ -37,13 +37,16 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
         .container { flex: 1; display: flex; overflow: hidden; }
         .main-player { flex: 1; background: #000; display: flex; flex-direction: column; justify-content: center; align-items: center; position: relative; }
         video { width: 100%; height: 100%; max-height: calc(100vh - 50px); object-fit: contain; }
-        .sidebar { width: 340px; background: #121620; border-left: 1px solid #1e2638; display: flex; flex-direction: column; }
+        .sidebar { width: 360px; background: #121620; border-left: 1px solid #1e2638; display: flex; flex-direction: column; }
         .sidebar-header { padding: 15px; border-bottom: 1px solid #1e2638; font-size: 13px; font-weight: 600; color: #8f9bba; letter-spacing: 0.5px; }
         .channel-list { flex: 1; overflow-y: auto; padding: 10px; }
         .channel-card { background: #1a202c; border: 1px solid #2d3748; padding: 12px 15px; border-radius: 8px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s ease; display: flex; align-items: center; justify-content: space-between; }
         .channel-card:hover { background: #2b3649; border-color: #00e5ff; }
         .channel-card.active { background: linear-gradient(135deg, #0072ff, #00c6ff); border-color: #00c6ff; font-weight: bold; box-shadow: 0 4px 14px rgba(0, 198, 255, 0.3); }
-        .channel-title { font-size: 13px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
+        .channel-info { display: flex; flex-direction: column; gap: 4px; max-width: 220px; }
+        .channel-title { font-size: 13px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .channel-badge { font-size: 10px; background: rgba(0,229,255,0.15); color: #00e5ff; padding: 2px 6px; border-radius: 4px; width: max-content; }
+        .channel-card.active .channel-badge { background: rgba(255,255,255,0.25); color: #fff; }
         .play-icon { font-size: 12px; color: #00e5ff; font-weight: bold; }
         .channel-card.active .play-icon { color: #fff; }
         @media (max-width: 768px) {
@@ -71,36 +74,55 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
         const video = document.getElementById('video');
         let hls;
 
+        const urlParams = new URLSearchParams(window.location.search);
+        const autoMatchId = (urlParams.get('match') || urlParams.get('ch') || urlParams.get('id') || '').toLowerCase();
+
         fetch('/playlist.m3u')
             .then(r => r.text())
             .then(data => {
                 const list = document.getElementById('channelList');
                 list.innerHTML = '';
                 const lines = data.split('\\n');
-                let firstUrl = '';
-                
+                let autoCard = null;
+                let firstCard = null;
+
                 for (let i = 0; i < lines.length; i++) {
                     if (lines[i].startsWith('#EXTINF:')) {
                         const title = lines[i].split(',')[1] || 'Live Match';
                         const url = lines[i+1] ? lines[i+1].trim() : '';
                         if (url && url.startsWith('http')) {
-                            if (!firstUrl) firstUrl = url;
+                            const matchKey = url.split('/').pop().replace('.m3u8', '').toLowerCase();
                             const card = document.createElement('div');
                             card.className = 'channel-card';
-                            card.innerHTML = `<span class="channel-title">${title}</span><span class="play-icon">▶ PLAY</span>`;
+                            card.dataset.id = matchKey;
+                            card.innerHTML = `
+                                <div class="channel-info">
+                                    <span class="channel-title">${title}</span>
+                                    <span class="channel-badge">ID: ${matchKey.toUpperCase()}</span>
+                                </div>
+                                <span class="play-icon">▶ PLAY</span>
+                            `;
+
                             card.onclick = () => {
                                 document.querySelectorAll('.channel-card').forEach(c => c.classList.remove('active'));
                                 card.classList.add('active');
+                                history.replaceState(null, '', `?match=${matchKey}`);
                                 playStream(url);
                             };
                             list.appendChild(card);
+
+                            if (!firstCard) firstCard = card;
+                            if (autoMatchId && (matchKey.includes(autoMatchId) || autoMatchId.includes(matchKey))) {
+                                autoCard = card;
+                            }
                         }
                     }
                 }
-                
-                if (firstUrl) {
-                    const firstCard = list.querySelector('.channel-card');
-                    if (firstCard) firstCard.click();
+
+                if (autoCard) {
+                    autoCard.click();
+                } else if (firstCard) {
+                    firstCard.click();
                 }
             });
 
