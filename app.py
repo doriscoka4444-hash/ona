@@ -42,10 +42,17 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
         .back-btn:hover { background: #007bff; border-color: #007bff; }
 
         #dashboard-view { max-width: 900px; margin: 0 auto; padding: 25px 15px; }
-        header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 25px; border-bottom: 1px solid #1e2638; padding-bottom: 15px; }
+        header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; border-bottom: 1px solid #1e2638; padding-bottom: 15px; }
         .logo { font-size: 22px; font-weight: bold; color: #00e5ff; display: flex; align-items: center; gap: 10px; }
         .live-tag { background: #ff0055; color: #fff; font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; animation: pulse 1.5s infinite; }
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+        /* SirTV Direct Input Box */
+        .sirtv-box { background: #121620; border: 1px solid #00e5ff; padding: 15px; border-radius: 10px; margin-bottom: 25px; display: flex; gap: 10px; align-items: center; }
+        .sirtv-input { flex: 1; background: #1a202c; border: 1px solid #2d3748; padding: 10px 14px; border-radius: 6px; color: #fff; font-size: 14px; outline: none; }
+        .sirtv-input:focus { border-color: #00e5ff; }
+        .sirtv-btn { background: #00e5ff; color: #000; font-weight: bold; border: none; padding: 10px 18px; border-radius: 6px; cursor: pointer; font-size: 14px; transition: background 0.2s; }
+        .sirtv-btn:hover { background: #00c6ff; }
         
         .matches-grid { display: flex; flex-direction: column; gap: 12px; }
         .match-card { background: #121620; border: 1px solid #1e2638; padding: 16px 20px; border-radius: 10px; display: flex; align-items: center; justify-content: space-between; transition: all 0.2s ease; }
@@ -75,6 +82,13 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
             <a href="/playlist.m3u" target="_blank" style="color:#00e5ff; font-size:13px; text-decoration:none;">📋 Download .M3U Playlist</a>
         </header>
 
+        <!-- SirTV Match ID Quick Launcher -->
+        <div class="sirtv-box">
+            <span style="font-size:14px; font-weight:600; color:#00e5ff;">📺 SirTV Launcher:</span>
+            <input type="text" id="sirtvIdInput" class="sirtv-input" placeholder="Enter SirTV Match ID (e.g. 4741926 or 4741922)">
+            <button class="sirtv-btn" onclick="launchSirTV()">▶ Watch SirTV Match</button>
+        </div>
+
         <div class="matches-grid" id="matchesList">Loading live schedule...</div>
     </div>
 
@@ -84,7 +98,7 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
 
         if (matchParam) {
             document.body.classList.add('direct-match-mode');
-            if (matchParam.startsWith('sirtv_')) {
+            if (matchParam.startsWith('sirtv_') || !isNaN(matchParam)) {
                 const sirtvId = matchParam.replace('sirtv_', '');
                 playSirTVFullscreen(`/sirtv?match=${sirtvId}`);
             } else {
@@ -92,6 +106,13 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
             }
         } else {
             loadMatchesDashboard();
+        }
+
+        function launchSirTV() {
+            const val = document.getElementById('sirtvIdInput').value.trim();
+            if (!val) return alert('Please enter a valid SirTV Match ID!');
+            const matchId = val.replace('sirtv_', '');
+            window.location.href = `/?match=sirtv_${matchId}`;
         }
 
         function loadMatchesDashboard() {
@@ -328,7 +349,6 @@ def dynamic_playlist():
         except Exception:
             continue
 
-    # Include SirTV live match entries
     sirtv_matches = [
         ("SirTV Live Match 4741922", "sirtv_4741922", f"{scheme}://{forward_host}/sirtv?match=4741922"),
         ("SirTV Live Match 4741926", "sirtv_4741926", f"{scheme}://{forward_host}/sirtv?match=4741926")
