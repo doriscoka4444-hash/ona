@@ -29,53 +29,60 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
     <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { background: #0a0c10; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-        header { height: 50px; background: #121620; border-bottom: 1px solid #1e2638; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; }
-        .logo { font-size: 18px; font-weight: bold; color: #00e5ff; letter-spacing: 1px; display: flex; align-items: center; gap: 8px; }
-        .live-tag { background: #ff0055; color: #fff; font-size: 10px; font-weight: bold; padding: 3px 7px; border-radius: 4px; text-transform: uppercase; animation: pulse 1.5s infinite; }
-        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-        .container { flex: 1; display: flex; overflow: hidden; }
-        .main-player { flex: 1; background: #000; display: flex; flex-direction: column; justify-content: center; align-items: center; position: relative; }
-        video { width: 100%; height: 100%; max-height: calc(100vh - 50px); object-fit: contain; }
-        .sidebar { width: 360px; background: #121620; border-left: 1px solid #1e2638; display: flex; flex-direction: column; }
-        .sidebar-header { padding: 15px; border-bottom: 1px solid #1e2638; font-size: 13px; font-weight: 600; color: #8f9bba; letter-spacing: 0.5px; }
-        .channel-list { flex: 1; overflow-y: auto; padding: 10px; }
+        body { background: #000; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+        
+        #player-container { flex: 1; width: 100%; height: 100%; position: relative; display: flex; justify-content: center; align-items: center; background: #000; }
+        video { width: 100%; height: 100%; object-fit: contain; outline: none; }
+
+        .top-bar { position: absolute; top: 15px; left: 15px; right: 15px; z-index: 100; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+        .menu-btn { background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; padding: 10px 16px; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 600; backdrop-filter: blur(8px); pointer-events: auto; transition: background 0.2s; }
+        .menu-btn:hover { background: rgba(0, 123, 255, 0.8); border-color: #007bff; }
+        .now-playing { background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(8px); padding: 8px 16px; border-radius: 8px; font-size: 13px; color: #00e5ff; border: 1px solid rgba(255,255,255,0.1); }
+
+        .sidebar-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 1000; display: none; backdrop-filter: blur(4px); }
+        .sidebar-overlay.show { display: block; }
+        .sidebar { position: fixed; top: 0; left: -360px; width: 360px; height: 100%; background: #121620; border-right: 1px solid #1e2638; display: flex; flex-direction: column; z-index: 1001; transition: left 0.3s ease; box-shadow: 5px 0 25px rgba(0,0,0,0.8); }
+        .sidebar.show { left: 0; }
+        .sidebar-header { padding: 20px; border-bottom: 1px solid #1e2638; display: flex; justify-content: space-between; align-items: center; font-size: 15px; font-weight: 700; color: #fff; }
+        .close-btn { background: none; border: none; color: #aaa; font-size: 22px; cursor: pointer; }
+        .close-btn:hover { color: #fff; }
+        .channel-list { flex: 1; overflow-y: auto; padding: 15px; }
+        
         .channel-card { background: #1a202c; border: 1px solid #2d3748; padding: 12px 15px; border-radius: 8px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s ease; display: flex; align-items: center; justify-content: space-between; }
         .channel-card:hover { background: #2b3649; border-color: #00e5ff; }
-        .channel-card.active { background: linear-gradient(135deg, #0072ff, #00c6ff); border-color: #00c6ff; font-weight: bold; box-shadow: 0 4px 14px rgba(0, 198, 255, 0.3); }
-        .channel-info { display: flex; flex-direction: column; gap: 4px; max-width: 220px; }
-        .channel-title { font-size: 13px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .channel-badge { font-size: 10px; background: rgba(0,229,255,0.15); color: #00e5ff; padding: 2px 6px; border-radius: 4px; width: max-content; }
+        .channel-card.active { background: linear-gradient(135deg, #0072ff, #00c6ff); border-color: #00c6ff; font-weight: bold; }
+        .channel-title { font-size: 13px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+        .channel-badge { font-size: 10px; background: rgba(0,229,255,0.15); color: #00e5ff; padding: 2px 6px; border-radius: 4px; }
         .channel-card.active .channel-badge { background: rgba(255,255,255,0.25); color: #fff; }
-        .play-icon { font-size: 12px; color: #00e5ff; font-weight: bold; }
-        .channel-card.active .play-icon { color: #fff; }
-        @media (max-width: 768px) {
-            body { flex-direction: column; }
-            .container { flex-direction: column-reverse; }
-            .main-player { height: 45vh; flex: none; }
-            .sidebar { width: 100%; height: 55vh; border-left: none; border-top: 1px solid #1e2638; }
-        }
     </style>
 </head>
 <body>
-    <header>
-        <div class="logo">⚽ OnaTV Live <span class="live-tag">LIVE</span></div>
-    </header>
-    <div class="container">
-        <div class="main-player">
-            <video id="video" controls autoplay playsinline></video>
-        </div>
-        <div class="sidebar">
-            <div class="sidebar-header">TODAY'S MATCHES & CHANNELS</div>
-            <div class="channel-list" id="channelList">Loading live streams...</div>
-        </div>
+    <div class="top-bar">
+        <button class="menu-btn" onclick="toggleSidebar()">☰ Choose Match / Channel</button>
+        <div class="now-playing" id="nowPlaying">Select a match</div>
     </div>
+
+    <div id="player-container">
+        <video id="video" controls autoplay playsinline></video>
+    </div>
+
+    <div class="sidebar-overlay" id="overlay" onclick="toggleSidebar()"></div>
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <span>⚽ Live Matches & Channels</span>
+            <button class="close-btn" onclick="toggleSidebar()">&times;</button>
+        </div>
+        <div class="channel-list" id="channelList">Loading live streams...</div>
+    </div>
+
     <script>
         const video = document.getElementById('video');
         let hls;
 
-        const urlParams = new URLSearchParams(window.location.search);
-        const autoMatchId = (urlParams.get('match') || urlParams.get('ch') || urlParams.get('id') || '').toLowerCase();
+        function toggleSidebar() {
+            document.getElementById('sidebar').classList.toggle('show');
+            document.getElementById('overlay').classList.toggle('show');
+        }
 
         fetch('/playlist.m3u')
             .then(r => r.text())
@@ -83,46 +90,44 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
                 const list = document.getElementById('channelList');
                 list.innerHTML = '';
                 const lines = data.split('\\n');
-                let autoCard = null;
-                let firstCard = null;
-
+                let firstUrl = '';
+                let firstTitle = '';
+                
                 for (let i = 0; i < lines.length; i++) {
                     if (lines[i].startsWith('#EXTINF:')) {
                         const title = lines[i].split(',')[1] || 'Live Match';
                         const url = lines[i+1] ? lines[i+1].trim() : '';
                         if (url && url.startsWith('http')) {
+                            if (!firstUrl) { firstUrl = url; firstTitle = title; }
                             const matchKey = url.split('/').pop().replace('.m3u8', '').toLowerCase();
                             const card = document.createElement('div');
                             card.className = 'channel-card';
-                            card.dataset.id = matchKey;
                             card.innerHTML = `
-                                <div class="channel-info">
-                                    <span class="channel-title">${title}</span>
-                                    <span class="channel-badge">ID: ${matchKey.toUpperCase()}</span>
+                                <div>
+                                    <div class="channel-title">${title}</div>
+                                    <div class="channel-badge">${matchKey.toUpperCase()}</div>
                                 </div>
-                                <span class="play-icon">▶ PLAY</span>
+                                <span style="color:#00e5ff;font-weight:bold">▶</span>
                             `;
-
                             card.onclick = () => {
                                 document.querySelectorAll('.channel-card').forEach(c => c.classList.remove('active'));
                                 card.classList.add('active');
-                                history.replaceState(null, '', `?match=${matchKey}`);
+                                document.getElementById('nowPlaying').innerText = title;
+                                toggleSidebar();
                                 playStream(url);
                             };
                             list.appendChild(card);
-
-                            if (!firstCard) firstCard = card;
-                            if (autoMatchId && (matchKey.includes(autoMatchId) || autoMatchId.includes(matchKey))) {
-                                autoCard = card;
-                            }
                         }
                     }
                 }
-
-                if (autoCard) {
-                    autoCard.click();
-                } else if (firstCard) {
-                    firstCard.click();
+                
+                if (firstUrl) {
+                    const firstCard = list.querySelector('.channel-card');
+                    if (firstCard) {
+                        firstCard.classList.add('active');
+                        document.getElementById('nowPlaying').innerText = firstTitle;
+                        playStream(firstUrl);
+                    }
                 }
             });
 
