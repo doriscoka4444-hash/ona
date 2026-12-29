@@ -20,44 +20,34 @@ cache_lock = threading.Lock()
 
 IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2_1 like Mac OS X) AppleWebKit/605.1.55 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1'
 
+# 100% Pure Custom HTML5 Video Player - ZERO IFrames or Third-Party Embeds
 CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OnaTV - Full HD Live Sports</title>
+    <title>OnaTV - Pure HLS Video Player</title>
     <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { background: #0a0c10; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; min-height: 100vh; }
+        body { background: #000; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; min-height: 100vh; }
         
         body.direct-match-mode { height: 100vh; overflow: hidden; display: flex; }
         body.direct-match-mode #dashboard-view { display: none !important; }
         body.direct-match-mode #fullscreen-player-view { display: flex !important; width: 100vw; height: 100vh; background: #000; }
         
         #fullscreen-player-view { display: none; width: 100vw; height: 100vh; background: #000; justify-content: center; align-items: center; position: relative; }
-        video, iframe { width: 100%; height: 100%; border: none; outline: none; background: #000; }
+        video { width: 100%; height: 100%; object-fit: contain; outline: none; background: #000; }
 
         .back-btn { position: absolute; top: 15px; left: 15px; z-index: 100; background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; padding: 8px 14px; border-radius: 6px; text-decoration: none; font-size: 13px; backdrop-filter: blur(8px); transition: background 0.2s; }
         .back-btn:hover { background: #007bff; border-color: #007bff; }
 
         #dashboard-view { max-width: 900px; margin: 0 auto; padding: 25px 15px; }
-        header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; border-bottom: 1px solid #1e2638; padding-bottom: 15px; }
+        header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 25px; border-bottom: 1px solid #1e2638; padding-bottom: 15px; }
         .logo { font-size: 22px; font-weight: bold; color: #00e5ff; display: flex; align-items: center; gap: 10px; }
         .live-tag { background: #ff0055; color: #fff; font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; animation: pulse 1.5s infinite; }
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-
-        /* SirTV Full HD Launcher Box */
-        .sirtv-box { background: linear-gradient(135deg, #121620, #1a202c); border: 1px solid #00e5ff; padding: 18px; border-radius: 12px; margin-bottom: 25px; box-shadow: 0 4px 20px rgba(0,229,255,0.15); }
-        .sirtv-header { font-size: 15px; font-weight: bold; color: #00e5ff; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
-        .sirtv-input-group { display: flex; gap: 10px; }
-        .sirtv-input { flex: 1; background: #0f1219; border: 1px solid #2d3748; padding: 12px 16px; border-radius: 8px; color: #fff; font-size: 14px; outline: none; }
-        .sirtv-input:focus { border-color: #00e5ff; }
-        .sirtv-btn { background: linear-gradient(135deg, #0072ff, #00c6ff); color: #fff; font-weight: bold; border: none; padding: 12px 22px; border-radius: 8px; cursor: pointer; font-size: 14px; transition: transform 0.2s; }
-        .sirtv-btn:hover { transform: translateY(-1px); }
-
-        .section-title { font-size: 16px; font-weight: 700; color: #94a3b8; margin: 20px 0 12px 0; text-transform: uppercase; letter-spacing: 0.5px; }
-
+        
         .matches-grid { display: flex; flex-direction: column; gap: 12px; }
         .match-card { background: #121620; border: 1px solid #1e2638; padding: 16px 20px; border-radius: 10px; display: flex; align-items: center; justify-content: space-between; transition: all 0.2s ease; }
         .match-card:hover { border-color: #00e5ff; background: #171d2b; }
@@ -77,25 +67,15 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
 
     <div id="fullscreen-player-view">
         <a href="/" class="back-btn">← All Matches</a>
-        <div id="player-target" style="width:100%;height:100%;"></div>
+        <video id="fs-video" controls autoplay playsinline></video>
     </div>
 
     <div id="dashboard-view">
         <header>
-            <div class="logo">⚽ OnaTV Live Sports <span class="live-tag">LIVE</span></div>
+            <div class="logo">⚽ OnaTV Pure Player <span class="live-tag">LIVE</span></div>
             <a href="/playlist.m3u" target="_blank" style="color:#00e5ff; font-size:13px; text-decoration:none;">📋 Download .M3U Playlist</a>
         </header>
 
-        <!-- SirTV Full HD Match Launcher -->
-        <div class="sirtv-box">
-            <div class="sirtv-header">🔥 SirTV / USirTV Match Launcher</div>
-            <div class="sirtv-input-group">
-                <input type="text" id="sirtvIdInput" class="sirtv-input" placeholder="Enter Match ID (e.g. 4741928, 4741926, 4741922)">
-                <button class="sirtv-btn" onclick="launchSirTV()">▶ Play Match</button>
-            </div>
-        </div>
-
-        <div class="section-title">📺 24/7 Live Channels & All Today/Tomorrow Matches</div>
         <div class="matches-grid" id="matchesList">Loading live schedule...</div>
     </div>
 
@@ -105,21 +85,11 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
 
         if (matchParam) {
             document.body.classList.add('direct-match-mode');
-            if (matchParam.startsWith('sirtv_') || !isNaN(matchParam)) {
-                const sirtvId = matchParam.replace('sirtv_', '');
-                playSirTVFullscreen(`/sirtv?match=${sirtvId}`);
-            } else {
-                playFullscreenStream(`/${matchParam}.m3u8`);
-            }
+            const cleanMatch = matchParam.replace('sirtv_', '');
+            const streamUrl = `/${cleanMatch}.m3u8`;
+            playFullscreenStream(streamUrl);
         } else {
             loadMatchesDashboard();
-        }
-
-        function launchSirTV() {
-            const val = document.getElementById('sirtvIdInput').value.trim();
-            if (!val) return alert('Please enter a valid Match ID!');
-            const matchId = val.replace('sirtv_', '');
-            window.location.href = `/?match=sirtv_${matchId}`;
         }
 
         function loadMatchesDashboard() {
@@ -135,14 +105,7 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
                             const title = lines[i].split(',')[1] || 'Live Match';
                             const url = lines[i+1] ? lines[i+1].trim() : '';
                             if (url && url.startsWith('http')) {
-                                let matchKey = '';
-                                if (url.includes('/sirtv?match=')) {
-                                    const mId = url.split('match=').pop();
-                                    matchKey = `sirtv_${mId}`;
-                                } else {
-                                    matchKey = url.split('/').pop().replace('.m3u8', '').toLowerCase();
-                                }
-
+                                const matchKey = url.split('/').pop().replace('.m3u8', '').toLowerCase();
                                 const directLink = `${window.location.origin}/?match=${matchKey}`;
                                 
                                 const card = document.createElement('div');
@@ -150,10 +113,10 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
                                 card.innerHTML = `
                                     <div class="match-info">
                                         <div class="match-title">${title}</div>
-                                        <div class="match-badge">STREAM ID: ${matchKey.toUpperCase()}</div>
+                                        <div class="match-badge">STREAM: ${matchKey.toUpperCase()}</div>
                                     </div>
                                     <div class="actions">
-                                        <a href="${directLink}" class="action-btn btn-play">▶ Play Fullscreen</a>
+                                        <a href="${directLink}" class="action-btn btn-play">▶ Play Pure Player</a>
                                         <button class="action-btn btn-copy" onclick="copyLink('${directLink}', this)">🔗 Copy Match Link</button>
                                     </div>
                                 `;
@@ -172,9 +135,7 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
         }
 
         function playFullscreenStream(url) {
-            const target = document.getElementById('player-target');
-            target.innerHTML = '<video id="video" controls autoplay playsinline style="width:100%;height:100%;"></video>';
-            const video = document.getElementById('video');
+            const video = document.getElementById('fs-video');
             if (Hls.isSupported()) {
                 const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
                 hls.loadSource(url);
@@ -184,11 +145,6 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
                 video.src = url;
                 video.play();
             }
-        }
-
-        function playSirTVFullscreen(iframeUrl) {
-            const target = document.getElementById('player-target');
-            target.innerHTML = `<iframe src="${iframeUrl}" allowfullscreen style="width:100%;height:100%;border:none;"></iframe>`;
         }
     </script>
 </body>
@@ -284,16 +240,6 @@ def get_stream_fast(target_url):
             info['query'],
         )
 
-@app.route('/sirtv')
-def sirtv_proxy():
-    match_id = request.args.get('match', '4741928')
-    sirtv_url = f"https://n2.sirtv.info/hard/2908c7d4425d87350.html?match={match_id}"
-    try:
-        r = session.get(sirtv_url, headers={'User-Agent': IPHONE_UA}, timeout=5, verify=False)
-        return Response(r.content, status=200, content_type='text/html')
-    except Exception as e:
-        return f"Error loading SirTV match: {str(e)}", 500
-
 @app.route('/ts')
 def proxy_ts():
     ts_url = request.args.get('url')
@@ -329,7 +275,6 @@ def dynamic_playlist():
     m3u_lines = ['#EXTM3U']
     seen_channels = set()
 
-    # Parse primary sources
     for src_url in sources:
         try:
             r = session.get(src_url, headers={'User-Agent': IPHONE_UA}, timeout=3, verify=False)
@@ -354,23 +299,6 @@ def dynamic_playlist():
                                 f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}'
                             )
                             m3u_lines.append(proxy_url)
-        except Exception:
-            continue
-
-    # Parse USirTV matches automatically
-    usirtv_urls = ['https://usirtv.com/', 'https://usirtv.com/tomorrow']
-    for u in usirtv_urls:
-        try:
-            r = session.get(u, headers={'User-Agent': IPHONE_UA}, timeout=3, verify=False)
-            m_links = re.findall(r'href=["\'](?:https://siretv\.kora-live\.app/\?m=|/matches/[^"\']*-)(\d+)["\']', r.text)
-            for m_id in m_links:
-                key = f'sirtv_{m_id}'
-                if key not in seen_channels:
-                    seen_channels.add(key)
-                    title = f"USirTV Live Match {m_id}"
-                    proxy_url = f"{scheme}://{forward_host}/sirtv?match={m_id}"
-                    m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
-                    m3u_lines.append(proxy_url)
         except Exception:
             continue
 
