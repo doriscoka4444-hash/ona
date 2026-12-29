@@ -31,18 +31,16 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { background: #0a0c10; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; min-height: 100vh; }
         
-        /* Direct Match Mode: Fullscreen Video Only */
         body.direct-match-mode { height: 100vh; overflow: hidden; display: flex; }
         body.direct-match-mode #dashboard-view { display: none !important; }
         body.direct-match-mode #fullscreen-player-view { display: flex !important; width: 100vw; height: 100vh; background: #000; }
         
         #fullscreen-player-view { display: none; width: 100vw; height: 100vh; background: #000; justify-content: center; align-items: center; position: relative; }
-        video { width: 100%; height: 100%; object-fit: contain; outline: none; }
+        video, iframe { width: 100%; height: 100%; border: none; outline: none; }
 
         .back-btn { position: absolute; top: 15px; left: 15px; z-index: 100; background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; padding: 8px 14px; border-radius: 6px; text-decoration: none; font-size: 13px; backdrop-filter: blur(8px); transition: background 0.2s; }
         .back-btn:hover { background: #007bff; border-color: #007bff; }
 
-        /* Dashboard View (List Mode) */
         #dashboard-view { max-width: 900px; margin: 0 auto; padding: 25px 15px; }
         header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 25px; border-bottom: 1px solid #1e2638; padding-bottom: 15px; }
         .logo { font-size: 22px; font-weight: bold; color: #00e5ff; display: flex; align-items: center; gap: 10px; }
@@ -66,13 +64,11 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
 </head>
 <body>
 
-    <!-- FULLSCREEN PLAYER VIEW (When opened via direct match link) -->
     <div id="fullscreen-player-view">
         <a href="/" class="back-btn">← All Matches</a>
-        <video id="fs-video" controls autoplay playsinline></video>
+        <div id="player-target" style="width:100%;height:100%;"></div>
     </div>
 
-    <!-- DASHBOARD VIEW (List of Matches + Copy Links) -->
     <div id="dashboard-view">
         <header>
             <div class="logo">⚽ OnaTV Live Matches <span class="live-tag">LIVE</span></div>
@@ -87,12 +83,14 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
         const matchParam = urlParams.get('match') || urlParams.get('ch') || urlParams.get('id');
 
         if (matchParam) {
-            // Direct Link Mode: Show ONLY Full Screen Video
             document.body.classList.add('direct-match-mode');
-            const streamUrl = `/${matchParam}.m3u8`;
-            playFullscreenStream(streamUrl);
+            if (matchParam.startsWith('sirtv_')) {
+                const sirtvId = matchParam.replace('sirtv_', '');
+                playSirTVFullscreen(`/sirtv?match=${sirtvId}`);
+            } else {
+                playFullscreenStream(`/${matchParam}.m3u8`);
+            }
         } else {
-            // Dashboard Mode: Show Matches Information List
             loadMatchesDashboard();
         }
 
@@ -109,7 +107,14 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
                             const title = lines[i].split(',')[1] || 'Live Match';
                             const url = lines[i+1] ? lines[i+1].trim() : '';
                             if (url && url.startsWith('http')) {
-                                const matchKey = url.split('/').pop().replace('.m3u8', '').toLowerCase();
+                                let matchKey = '';
+                                if (url.includes('/sirtv?match=')) {
+                                    const mId = url.split('match=').pop();
+                                    matchKey = `sirtv_${mId}`;
+                                } else {
+                                    matchKey = url.split('/').pop().replace('.m3u8', '').toLowerCase();
+                                }
+
                                 const directLink = `${window.location.origin}/?match=${matchKey}`;
                                 
                                 const card = document.createElement('div');
@@ -117,7 +122,7 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
                                 card.innerHTML = `
                                     <div class="match-info">
                                         <div class="match-title">${title}</div>
-                                        <div class="match-badge">CHANNEL: ${matchKey.toUpperCase()}</div>
+                                        <div class="match-badge">STREAM ID: ${matchKey.toUpperCase()}</div>
                                     </div>
                                     <div class="actions">
                                         <a href="${directLink}" class="action-btn btn-play">▶ Play Fullscreen</a>
@@ -139,7 +144,9 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
         }
 
         function playFullscreenStream(url) {
-            const video = document.getElementById('fs-video');
+            const target = document.getElementById('player-target');
+            target.innerHTML = '<video id="video" controls autoplay playsinline style="width:100%;height:100%;"></video>';
+            const video = document.getElementById('video');
             if (Hls.isSupported()) {
                 const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
                 hls.loadSource(url);
@@ -149,6 +156,11 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
                 video.src = url;
                 video.play();
             }
+        }
+
+        function playSirTVFullscreen(iframeUrl) {
+            const target = document.getElementById('player-target');
+            target.innerHTML = `<iframe src="${iframeUrl}" allowfullscreen style="width:100%;height:100%;border:none;"></iframe>`;
         }
     </script>
 </body>
@@ -315,6 +327,17 @@ def dynamic_playlist():
                             m3u_lines.append(proxy_url)
         except Exception:
             continue
+
+    # Include SirTV live match entries
+    sirtv_matches = [
+        ("SirTV Live Match 4741922", "sirtv_4741922", f"{scheme}://{forward_host}/sirtv?match=4741922"),
+        ("SirTV Live Match 4741926", "sirtv_4741926", f"{scheme}://{forward_host}/sirtv?match=4741926")
+    ]
+    for title, key, proxy_url in sirtv_matches:
+        if key not in seen_channels:
+            seen_channels.add(key)
+            m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
+            m3u_lines.append(proxy_url)
 
     return Response(
         '\n'.join(m3u_lines),
