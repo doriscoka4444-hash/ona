@@ -82,20 +82,20 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
 
     <div id="dashboard-view">
         <header>
-            <div class="logo">⚽ OnaTV Full HD Sports <span class="live-tag">LIVE</span></div>
+            <div class="logo">⚽ OnaTV Live Sports <span class="live-tag">LIVE</span></div>
             <a href="/playlist.m3u" target="_blank" style="color:#00e5ff; font-size:13px; text-decoration:none;">📋 Download .M3U Playlist</a>
         </header>
 
         <!-- SirTV Full HD Match Launcher -->
         <div class="sirtv-box">
-            <div class="sirtv-header">🔥 SirTV Full HD Stream Launcher</div>
+            <div class="sirtv-header">🔥 SirTV / USirTV Match Launcher</div>
             <div class="sirtv-input-group">
-                <input type="text" id="sirtvIdInput" class="sirtv-input" placeholder="Enter SirTV Match ID (e.g. 4741928, 4741926, 4741922)">
-                <button class="sirtv-btn" onclick="launchSirTV()">▶ Play 1080p Full HD</button>
+                <input type="text" id="sirtvIdInput" class="sirtv-input" placeholder="Enter Match ID (e.g. 4741928, 4741926, 4741922)">
+                <button class="sirtv-btn" onclick="launchSirTV()">▶ Play Match</button>
             </div>
         </div>
 
-        <div class="section-title">📺 24/7 Live Channels & Today's Schedule</div>
+        <div class="section-title">📺 24/7 Live Channels & All Today/Tomorrow Matches</div>
         <div class="matches-grid" id="matchesList">Loading live schedule...</div>
     </div>
 
@@ -117,7 +117,7 @@ CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
 
         function launchSirTV() {
             const val = document.getElementById('sirtvIdInput').value.trim();
-            if (!val) return alert('Please enter a valid SirTV Match ID!');
+            if (!val) return alert('Please enter a valid Match ID!');
             const matchId = val.replace('sirtv_', '');
             window.location.href = `/?match=sirtv_${matchId}`;
         }
@@ -329,6 +329,7 @@ def dynamic_playlist():
     m3u_lines = ['#EXTM3U']
     seen_channels = set()
 
+    # Parse primary sources
     for src_url in sources:
         try:
             r = session.get(src_url, headers={'User-Agent': IPHONE_UA}, timeout=3, verify=False)
@@ -356,16 +357,22 @@ def dynamic_playlist():
         except Exception:
             continue
 
-    sirtv_matches = [
-        ("🔥 SirTV Full HD Match 4741928", "sirtv_4741928", f"{scheme}://{forward_host}/sirtv?match=4741928"),
-        ("🔥 SirTV Full HD Match 4741926", "sirtv_4741926", f"{scheme}://{forward_host}/sirtv?match=4741926"),
-        ("🔥 SirTV Full HD Match 4741922", "sirtv_4741922", f"{scheme}://{forward_host}/sirtv?match=4741922")
-    ]
-    for title, key, proxy_url in sirtv_matches:
-        if key not in seen_channels:
-            seen_channels.add(key)
-            m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
-            m3u_lines.append(proxy_url)
+    # Parse USirTV matches automatically
+    usirtv_urls = ['https://usirtv.com/', 'https://usirtv.com/tomorrow']
+    for u in usirtv_urls:
+        try:
+            r = session.get(u, headers={'User-Agent': IPHONE_UA}, timeout=3, verify=False)
+            m_links = re.findall(r'href=["\'](?:https://siretv\.kora-live\.app/\?m=|/matches/[^"\']*-)(\d+)["\']', r.text)
+            for m_id in m_links:
+                key = f'sirtv_{m_id}'
+                if key not in seen_channels:
+                    seen_channels.add(key)
+                    title = f"USirTV Live Match {m_id}"
+                    proxy_url = f"{scheme}://{forward_host}/sirtv?match={m_id}"
+                    m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
+                    m3u_lines.append(proxy_url)
+        except Exception:
+            continue
 
     return Response(
         '\n'.join(m3u_lines),
