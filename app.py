@@ -9,7 +9,7 @@ import threading
 
 app = Flask(__name__)
 
-# Persistent connection pool to eliminate SSL handshake delays
+# Ultra-fast HTTP session pool
 session = requests.Session()
 adapter = requests.adapters.HTTPAdapter(pool_connections=50, pool_maxsize=50)
 session.mount('https://', adapter)
@@ -142,6 +142,16 @@ def get_stream_fast(target_url):
             info['base_ts_url'],
             info['query'],
         )
+
+@app.route('/sirtv')
+def sirtv_proxy():
+    match_id = request.args.get('match', '4741922')
+    sirtv_url = f"https://n2.sirtv.info/hard/2908c7d4425d87350.html?match={match_id}"
+    try:
+        r = session.get(sirtv_url, headers={'User-Agent': IPHONE_UA}, timeout=5, verify=False)
+        return Response(r.content, status=200, content_type='text/html')
+    except Exception as e:
+        return f"Error loading SirTV match: {str(e)}", 500
 
 @app.route('/ts')
 def proxy_ts():
