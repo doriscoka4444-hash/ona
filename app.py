@@ -20,35 +20,102 @@ cache_lock = threading.Lock()
 
 IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2_1 like Mac OS X) AppleWebKit/605.1.55 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1'
 
-HTML_LIST = """<!DOCTYPE html>
-<html>
+CUSTOM_WEB_PLAYER = """<!DOCTYPE html>
+<html lang="en">
 <head>
-    <title>IPTV Live Playlist</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OnaTV - Live Sports Player</title>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
     <style>
-        body { margin:0; background:#0f0f0f; color:#fff; font-family: sans-serif; padding:20px; }
-        .header { margin-bottom: 20px; }
-        h2 { margin:0 0 10px 0; color:#007bff; }
-        .copy-btn { background:#007bff; color:#fff; border:none; padding:10px 18px; border-radius:5px; font-weight:bold; cursor:pointer; margin-bottom:15px; font-size:14px; }
-        .copy-btn:hover { background:#0056b3; }
-        pre { background:#181818; padding:20px; border-radius:8px; border:1px solid #333; overflow-x:auto; white-space:pre-wrap; word-break:break-all; color:#33ffff; font-family: monospace; font-size:14px; line-height:1.6; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { background: #0a0c10; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        header { height: 50px; background: #121620; border-bottom: 1px solid #1e2638; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; }
+        .logo { font-size: 18px; font-weight: bold; color: #00e5ff; letter-spacing: 1px; display: flex; align-items: center; gap: 8px; }
+        .live-tag { background: #ff0055; color: #fff; font-size: 10px; font-weight: bold; padding: 3px 7px; border-radius: 4px; text-transform: uppercase; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+        .container { flex: 1; display: flex; overflow: hidden; }
+        .main-player { flex: 1; background: #000; display: flex; flex-direction: column; justify-content: center; align-items: center; position: relative; }
+        video { width: 100%; height: 100%; max-height: calc(100vh - 50px); object-fit: contain; }
+        .sidebar { width: 340px; background: #121620; border-left: 1px solid #1e2638; display: flex; flex-direction: column; }
+        .sidebar-header { padding: 15px; border-bottom: 1px solid #1e2638; font-size: 13px; font-weight: 600; color: #8f9bba; letter-spacing: 0.5px; }
+        .channel-list { flex: 1; overflow-y: auto; padding: 10px; }
+        .channel-card { background: #1a202c; border: 1px solid #2d3748; padding: 12px 15px; border-radius: 8px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s ease; display: flex; align-items: center; justify-content: space-between; }
+        .channel-card:hover { background: #2b3649; border-color: #00e5ff; }
+        .channel-card.active { background: linear-gradient(135deg, #0072ff, #00c6ff); border-color: #00c6ff; font-weight: bold; box-shadow: 0 4px 14px rgba(0, 198, 255, 0.3); }
+        .channel-title { font-size: 13px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
+        .play-icon { font-size: 12px; color: #00e5ff; font-weight: bold; }
+        .channel-card.active .play-icon { color: #fff; }
+        @media (max-width: 768px) {
+            body { flex-direction: column; }
+            .container { flex-direction: column-reverse; }
+            .main-player { height: 45vh; flex: none; }
+            .sidebar { width: 100%; height: 55vh; border-left: none; border-top: 1px solid #1e2638; }
+        }
     </style>
 </head>
 <body>
-    <div class="header">
-        <h2>⚽ Live Sports M3U Playlist</h2>
-        <button class="copy-btn" onclick="navigator.clipboard.writeText(window.location.origin + '/playlist.m3u'); alert('Playlist URL copied to clipboard!')">📋 Copy Playlist URL</button>
+    <header>
+        <div class="logo">⚽ OnaTV Live <span class="live-tag">LIVE</span></div>
+    </header>
+    <div class="container">
+        <div class="main-player">
+            <video id="video" controls autoplay playsinline></video>
+        </div>
+        <div class="sidebar">
+            <div class="sidebar-header">TODAY'S MATCHES & CHANNELS</div>
+            <div class="channel-list" id="channelList">Loading live streams...</div>
+        </div>
     </div>
-    <pre id="content">Loading live playlist...</pre>
     <script>
+        const video = document.getElementById('video');
+        let hls;
+
         fetch('/playlist.m3u')
             .then(r => r.text())
             .then(data => {
-                document.getElementById('content').textContent = data;
-            })
-            .catch(e => {
-                document.getElementById('content').textContent = 'Error loading playlist: ' + e;
+                const list = document.getElementById('channelList');
+                list.innerHTML = '';
+                const lines = data.split('\\n');
+                let firstUrl = '';
+                
+                for (let i = 0; i < lines.length; i++) {
+                    if (lines[i].startsWith('#EXTINF:')) {
+                        const title = lines[i].split(',')[1] || 'Live Match';
+                        const url = lines[i+1] ? lines[i+1].trim() : '';
+                        if (url && url.startsWith('http')) {
+                            if (!firstUrl) firstUrl = url;
+                            const card = document.createElement('div');
+                            card.className = 'channel-card';
+                            card.innerHTML = `<span class="channel-title">${title}</span><span class="play-icon">▶ PLAY</span>`;
+                            card.onclick = () => {
+                                document.querySelectorAll('.channel-card').forEach(c => c.classList.remove('active'));
+                                card.classList.add('active');
+                                playStream(url);
+                            };
+                            list.appendChild(card);
+                        }
+                    }
+                }
+                
+                if (firstUrl) {
+                    const firstCard = list.querySelector('.channel-card');
+                    if (firstCard) firstCard.click();
+                }
             });
+
+        function playStream(url) {
+            if (Hls.isSupported()) {
+                if (hls) hls.destroy();
+                hls = new Hls({ enableWorker: true, lowLatencyMode: true });
+                hls.loadSource(url);
+                hls.attachMedia(video);
+                hls.on(Hls.Events.MANIFEST_PARSED, () => video.play());
+            } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                video.src = url;
+                video.play();
+            }
+        }
     </script>
 </body>
 </html>
@@ -223,8 +290,8 @@ def dynamic_playlist():
     )
 
 @app.route('/')
-def web_playlist_list():
-    return HTML_LIST
+def custom_player_ui():
+    return CUSTOM_WEB_PLAYER
 
 @app.route('/<path:path>')
 def proxy_m3u8(path=''):
