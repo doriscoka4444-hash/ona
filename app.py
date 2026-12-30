@@ -213,37 +213,59 @@ def dynamic_playlist():
         or 'ona-n4rz.onrender.com'
     )
     scheme = 'https'
-    sources = [
-        'https://sportsonline.st/',
-        'https://sportsonline.st/prog.txt',
-        'https://sportsoonline.click/247.txt',
+    
+    permanent_channels = [
+        ("HD1 English", "hd", "hd1"),
+        ("HD2 English", "hd", "hd2"),
+        ("HD3 English", "hd", "hd3"),
+        ("HD4 English", "hd", "hd4"),
+        ("HD5 English", "hd", "hd5"),
+        ("HD8 English", "hd", "hd8"),
+        ("HD9 English", "hd", "hd9"),
+        ("HD10 English", "hd", "hd10"),
+        ("HD11 Arabic", "hd", "hd11"),
+        ("Sport TV 1", "pt", "sporttv1"),
+        ("Sport TV 2", "pt", "sporttv2"),
+        ("Sport TV 3", "pt", "sporttv3"),
+        ("Sport TV 4", "pt", "sporttv4"),
+        ("Sport TV 5", "pt", "sporttv5"),
+        ("Eleven Sports 1", "pt", "eleven1"),
+        ("Eleven Sports 2", "pt", "eleven2"),
+        ("Eleven Sports 3", "pt", "eleven3"),
+        ("Benfica TV (BTV)", "pt", "btv"),
+        ("Brazil TV 2", "bra", "br2"),
+        ("Brazil TV 3", "bra", "br3"),
+        ("Brazil TV 6", "bra", "br6"),
     ]
 
     m3u_lines = ['#EXTM3U']
     seen_channels = set()
 
-    for src_url in sources:
-        try:
-            r = session.get(src_url, headers={'User-Agent': IPHONE_UA}, timeout=3, verify=False)
-            matches = re.findall(r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', r.text, re.IGNORECASE)
-            for cat, ch in matches:
-                cat_l, ch_l = cat.lower(), ch.lower()
-                key = f'{cat_l}/{ch_l}'
-                if key not in seen_channels:
-                    seen_channels.add(key)
-                    title = f"{cat_l.upper()} {ch_l.upper()}"
-                    for line in r.text.splitlines():
-                        if ch_l in line.lower() and ('|' in line or '-' in line):
-                            parts = re.split(r'\s*[\|-]\s*', line)
-                            if len(parts) >= 2 and len(parts[0].strip()) > 2:
-                                title = parts[0].strip('﻿\t ')
-                                break
-                    
-                    proxy_url = f'{scheme}://{forward_host}/{cat_l}/{ch_l}.m3u8'
-                    m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
-                    m3u_lines.append(proxy_url)
-        except Exception:
-            continue
+    for title, cat, ch in permanent_channels:
+        key = f'{cat}/{ch}'
+        if key not in seen_channels:
+            seen_channels.add(key)
+            proxy_url = f'{scheme}://{forward_host}/{cat}/{ch}.m3u8'
+            m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
+            m3u_lines.append(proxy_url)
+
+    try:
+        r = session.get('https://sportsonline.st/prog.txt', headers={'User-Agent': IPHONE_UA}, timeout=3, verify=False)
+        for line in r.text.splitlines():
+            if 'http' in line:
+                m = re.search(r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', line, re.IGNORECASE)
+                if m:
+                    cat, ch = m.group(1).lower(), m.group(2).lower()
+                    key = f'{cat}/{ch}'
+                    if key not in seen_channels:
+                        seen_channels.add(key)
+                        parts = re.split(r'\s*[\|-]\s*', line)
+                        title = parts[0].strip('﻿\t ') if len(parts) >= 2 else f"{cat.upper()} {ch.upper()}"
+                        proxy_url = f'{scheme}://{forward_host}/{cat}/{ch}.m3u8'
+                        m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
+                        m3u_lines.append(proxy_url)
+    except Exception:
+        pass
 
     return Response(
         '\n'.join(m3u_lines),
