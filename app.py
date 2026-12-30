@@ -254,12 +254,13 @@ def dynamic_playlist():
         r = session.get('https://sportsonline.st/prog.txt', headers={'User-Agent': IPHONE_UA}, timeout=3, verify=False)
         for line in r.text.splitlines():
             if 'http' in line:
-                m = re.search(r'(/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php)', line, re.IGNORECASE)
+                m = re.search(r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', line, re.IGNORECASE)
                 if m:
-                    php_url = "https://sportsoonline.click" + m.group(1) if m.group(1).startswith('/') else m.group(1)
+                    cat, ch = m.group(1).lower(), m.group(2).lower()
+                    key = f'{cat}/{ch}'
                     parts = re.split(r'\s*[\|-]\s*', line)
-                    match_title = parts[0].strip('﻿\t ') if len(parts) >= 2 else f"Live Match"
-                    proxy_url = f'{scheme}://{forward_host}/stream.m3u8?url={urllib.parse.quote(php_url)}'
+                    match_title = parts[0].strip('﻿\t ') if len(parts) >= 2 else f"{cat.upper()} {ch.upper()}"
+                    proxy_url = f'{scheme}://{forward_host}/{cat}/{ch}.m3u8'
                     m3u_lines.append(f'#EXTINF:-1 tvg-id="{match_title}" tvg-name="{match_title}",{match_title}')
                     m3u_lines.append(proxy_url)
     except Exception:
