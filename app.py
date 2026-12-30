@@ -55,7 +55,6 @@ HTML_LIST = """<!DOCTYPE html>
 </html>
 """
 
-# Fullscreen Player Page (When match query parameter is present)
 FULLSCREEN_PLAYER = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -215,6 +214,7 @@ def dynamic_playlist():
     )
     scheme = 'https'
     sources = [
+        'https://sportsonline.st/',
         'https://sportsonline.st/prog.txt',
         'https://sportsoonline.click/247.txt',
     ]
@@ -225,27 +225,23 @@ def dynamic_playlist():
     for src_url in sources:
         try:
             r = session.get(src_url, headers={'User-Agent': IPHONE_UA}, timeout=3, verify=False)
-            for line in r.text.splitlines():
-                if 'http' in line:
-                    m = re.search(
-                        r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', line
-                    )
-                    if m:
-                        cat, ch = m.group(1), m.group(2)
-                        key = f'{cat}/{ch}'
-                        if key not in seen_channels:
-                            seen_channels.add(key)
+            matches = re.findall(r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', r.text, re.IGNORECASE)
+            for cat, ch in matches:
+                cat_l, ch_l = cat.lower(), ch.lower()
+                key = f'{cat_l}/{ch_l}'
+                if key not in seen_channels:
+                    seen_channels.add(key)
+                    title = f"{cat_l.upper()} {ch_l.upper()}"
+                    for line in r.text.splitlines():
+                        if ch_l in line.lower() and ('|' in line or '-' in line):
                             parts = re.split(r'\s*[\|-]\s*', line)
-                            title = (
-                                parts[0].strip('﻿\t ')
-                                if len(parts) >= 2
-                                else f'{cat.upper()} {ch.upper()}'
-                            )
-                            proxy_url = f'{scheme}://{forward_host}/{cat}/{ch}.m3u8'
-                            m3u_lines.append(
-                                f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}'
-                            )
-                            m3u_lines.append(proxy_url)
+                            if len(parts) >= 2 and len(parts[0].strip()) > 2:
+                                title = parts[0].strip('﻿\t ')
+                                break
+                    
+                    proxy_url = f'{scheme}://{forward_host}/{cat_l}/{ch_l}.m3u8'
+                    m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
+                    m3u_lines.append(proxy_url)
         except Exception:
             continue
 
@@ -258,11 +254,9 @@ def dynamic_playlist():
 
 @app.route('/')
 def home_page():
-    # If ?match= or ?ch= is in URL, open Fullscreen Video Player!
     match_param = request.args.get('match') or request.args.get('ch') or request.args.get('id')
     if match_param:
         return FULLSCREEN_PLAYER
-    # Otherwise, show clean M3U Playlist Text List
     return HTML_LIST
 
 @app.route('/<path:path>')
