@@ -79,8 +79,9 @@ FULLSCREEN_PLAYER = """<!DOCTYPE html>
     <script>
         const urlParams = new URLSearchParams(window.location.search);
         const matchParam = urlParams.get('match') || urlParams.get('ch') || urlParams.get('id');
-        if (matchParam) {
-            const streamUrl = `/${matchParam}.m3u8`;
+        const customUrl = urlParams.get('url');
+        if (matchParam || customUrl) {
+            let streamUrl = matchParam ? `/${matchParam}.m3u8` : `/stream.m3u8?url=${encodeURIComponent(customUrl)}`;
             const video = document.getElementById('fs-video');
             if (Hls.isSupported()) {
                 const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
@@ -253,17 +254,14 @@ def dynamic_playlist():
         r = session.get('https://sportsonline.st/prog.txt', headers={'User-Agent': IPHONE_UA}, timeout=3, verify=False)
         for line in r.text.splitlines():
             if 'http' in line:
-                m = re.search(r'/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php', line, re.IGNORECASE)
+                m = re.search(r'(/channels/([a-z0-9_]+)/([a-z0-9_]+)\.php)', line, re.IGNORECASE)
                 if m:
-                    cat, ch = m.group(1).lower(), m.group(2).lower()
-                    key = f'{cat}/{ch}'
-                    if key not in seen_channels:
-                        seen_channels.add(key)
-                        parts = re.split(r'\s*[\|-]\s*', line)
-                        title = parts[0].strip('﻿\t ') if len(parts) >= 2 else f"{cat.upper()} {ch.upper()}"
-                        proxy_url = f'{scheme}://{forward_host}/{cat}/{ch}.m3u8'
-                        m3u_lines.append(f'#EXTINF:-1 tvg-id="{title}" tvg-name="{title}",{title}')
-                        m3u_lines.append(proxy_url)
+                    php_url = "https://sportsoonline.click" + m.group(1) if m.group(1).startswith('/') else m.group(1)
+                    parts = re.split(r'\s*[\|-]\s*', line)
+                    match_title = parts[0].strip('﻿\t ') if len(parts) >= 2 else f"Live Match"
+                    proxy_url = f'{scheme}://{forward_host}/stream.m3u8?url={urllib.parse.quote(php_url)}'
+                    m3u_lines.append(f'#EXTINF:-1 tvg-id="{match_title}" tvg-name="{match_title}",{match_title}')
+                    m3u_lines.append(proxy_url)
     except Exception:
         pass
 
@@ -277,7 +275,8 @@ def dynamic_playlist():
 @app.route('/')
 def home_page():
     match_param = request.args.get('match') or request.args.get('ch') or request.args.get('id')
-    if match_param:
+    custom_url = request.args.get('url')
+    if match_param or custom_url:
         return FULLSCREEN_PLAYER
     return HTML_LIST
 
